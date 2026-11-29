@@ -3,7 +3,7 @@ import {
   AnalyticsDatasetQueryInput,
   AppError,
   Either,
-} from '@mr-tick/sdk'
+} from '@rastrokit/sdk'
 
 import { NativeAtomParser } from '../../client/NativeAtomParser'
 import { RedmineClient } from '../../client/RedmineClient'

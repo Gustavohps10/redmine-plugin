@@ -5,7 +5,7 @@ import {
   MappingFieldDefinition,
   MetadataDTO,
   MetadataItem,
-} from '@mr-tick/sdk'
+} from '@rastrokit/sdk'
 
 import { RedmineClient } from '../../../client/RedmineClient'
 import {

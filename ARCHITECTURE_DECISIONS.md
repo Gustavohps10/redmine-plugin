@@ -164,7 +164,7 @@ Este conector foi projetado para funcionar contra **qualquer instalação padrã
 - **`time_entries` sem filtro por `updated_on`:** atualizações rápidas em apontamentos usam obrigatoriamente `window_rescan` por `spent_on`, e edições retroativas fora da faixa recente só entram em reconciliação completa sob demanda/periódica.
 
 ### Extensibilidade para Redmine customizado (Addon Corporativo Interno)
-O **core do Mr. Tick** é agnóstico ao provedor e consome exclusivamente o contrato `IAnalyticsProvider` (`@mr-tick/sdk`). Caso uma empresa possua um Redmine modificado com extensões/plugins próprios no servidor Rails (ex.: endpoint com `snapshot_id` consistente, feed de auditoria/exclusões ou regras/datasets internos de negócio):
+O **core do Mr. Tick** é agnóstico ao provedor e consome exclusivamente o contrato `IAnalyticsProvider` (`@rastrokit/sdk`). Caso uma empresa possua um Redmine modificado com extensões/plugins próprios no servidor Rails (ex.: endpoint com `snapshot_id` consistente, feed de auditoria/exclusões ou regras/datasets internos de negócio):
 - É totalmente possível criar um **addon interno dedicado** (ou derivar um conector corporativo) que fale com esses endpoints customizados e emita `coverage: 'complete'`, `changes` com `deletions` reais e agregações/colunas específicas da empresa.
 - Nenhuma alteração no core do Mr. Tick é necessária; o aviso de cobertura não confirmada desaparece automaticamente quando o provedor retorna `coverage: 'complete'`.
 
@@ -179,4 +179,4 @@ O **core do Mr. Tick** é agnóstico ao provedor e consome exclusivamente o cont
 | Duplicata de ID detectada durante a paginação (`scan.seen`) | ❌ Erro | `ANALYTICS_DUPLICATE_IDENTITY` | Indica instabilidade de ordenação (ex.: >100 registros no mesmo dia no Redmine 3.4); aborta sem mascarar com deduplicação silenciosa. |
 | Limite de taxa HTTP **429** com `Retry-After` ou espera de fila > 5s | ⚠️ Adiamento controlado | `HTTP_RATE_LIMIT_DEFERRED` / `Retry-After` | O transporte coordena por origem (respeitando `priority: 'manual'` sem starvation) e exibe o prazo/motivo no diagnóstico sem perder o estado publicado anterior. |
 | Exclusões ou edições retroativas antigas fora da janela recente (`time_entries` / `issues`) | ⚠️ Convergência eventual | `deletions: 'none'` / `window_rescan` | Sincronizações rápidas não apagam registros órfãos; é necessário aguardar o ciclo de reconciliação completa (`full`) ou acionar reconciliação manual. |
-| Redmine corporativo com plugin próprio de snapshot / CDC implementado em addon interno | ✅ Completo (`complete`) | `coverage: 'complete'` + `changes` | Suportado nativamente pelo contrato `@mr-tick/sdk` sem alterações no core do Mr. Tick. |
+| Redmine corporativo com plugin próprio de snapshot / CDC implementado em addon interno | ✅ Completo (`complete`) | `coverage: 'complete'` + `changes` | Suportado nativamente pelo contrato `@rastrokit/sdk` sem alterações no core do Mr. Tick. |

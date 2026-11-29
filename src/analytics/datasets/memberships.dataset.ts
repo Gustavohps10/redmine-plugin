@@ -1,4 +1,4 @@
-import { AppError, Either } from '@mr-tick/sdk'
+import { AppError, Either } from '@rastrokit/sdk'
 
 import { RedmineClient } from '../../client/RedmineClient'
 import { requiredNativeIds } from '../helpers/filter-resolver'

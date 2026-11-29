@@ -1,6 +1,6 @@
 import { createServer, Server } from 'node:http'
 
-import { TimeEntryDTO, TimeEntryPullCheckpointDTO } from '@mr-tick/sdk'
+import { TimeEntryDTO, TimeEntryPullCheckpointDTO } from '@rastrokit/sdk'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { RedmineClient } from '../../src/client/RedmineClient'

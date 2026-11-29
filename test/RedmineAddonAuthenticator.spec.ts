@@ -2,7 +2,7 @@ import {
   AddonConnectionAuthenticator,
   AddonContext,
   Either,
-} from '@mr-tick/sdk'
+} from '@rastrokit/sdk'
 import { describe, expect, it, vi } from 'vitest'
 
 import RedmineAddon from '../src/index'

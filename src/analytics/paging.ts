@@ -11,7 +11,7 @@ import {
   AppError,
   createAnalyticsDatasetScope,
   Either,
-} from '@mr-tick/sdk'
+} from '@rastrokit/sdk'
 
 import { InFlightRequests } from '../client/InFlightRequests'
 import { normalizeRedmineCheckpoint } from './helpers/filter-resolver'

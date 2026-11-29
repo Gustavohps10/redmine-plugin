@@ -4,7 +4,7 @@ import {
   AnalyticsDatasetManifest,
   AnalyticsExtractionDescriptor,
   AnalyticsFilterDefinition,
-} from '@mr-tick/sdk'
+} from '@rastrokit/sdk'
 
 function column(
   name: string,

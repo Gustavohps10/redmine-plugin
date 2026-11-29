@@ -1,4 +1,4 @@
-import { AnalyticsDatasetQueryInput, AppError, Either } from '@mr-tick/sdk'
+import { AnalyticsDatasetQueryInput, AppError, Either } from '@rastrokit/sdk'
 
 import { RedmineClient } from '../client/RedmineClient'
 import { fetchCategoriesPage } from './datasets/categories.dataset'

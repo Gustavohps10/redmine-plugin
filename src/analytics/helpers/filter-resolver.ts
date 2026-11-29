@@ -3,7 +3,7 @@ import {
   AnalyticsFilterValue,
   AppError,
   Either,
-} from '@mr-tick/sdk'
+} from '@rastrokit/sdk'
 
 function isIsoDateOnly(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false

@@ -221,7 +221,7 @@ h2. 4. Etapas Operacionais e Fluxo de Execução
 h2. 5. Exemplo de Código do Adaptador (TypeScript)
 
 <pre><code class="typescript">
-import { Either, AppError } from '@mr-tick/sdk';
+import { Either, AppError } from '@rastrokit/sdk';
 
 export interface PaymentPayload {
   transactionId: string;

@@ -1,4 +1,4 @@
-import { MappingFieldDefinition, MetadataItem } from '@mr-tick/sdk'
+import { MappingFieldDefinition, MetadataItem } from '@rastrokit/sdk'
 import { describe, expect, it } from 'vitest'
 
 import { RedmineClient } from '../../src/client/RedmineClient'

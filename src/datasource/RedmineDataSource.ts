@@ -2,7 +2,7 @@ import {
   DataSourceContext,
   IDataSource,
   IDataSourceInstance,
-} from '@mr-tick/sdk'
+} from '@rastrokit/sdk'
 
 import { RedmineClient } from '../client/RedmineClient'
 import { getProvidersForVersion } from './versions/index'

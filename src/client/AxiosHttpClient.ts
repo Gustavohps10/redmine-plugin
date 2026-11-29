@@ -1,1 +1,1 @@
-export { FetchHttpClient as AxiosHttpClient } from '@mr-tick/sdk'
+export { FetchHttpClient as AxiosHttpClient } from '@rastrokit/sdk'

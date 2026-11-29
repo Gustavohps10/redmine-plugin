@@ -1,4 +1,4 @@
-import type { JsonValue } from '@mr-tick/sdk'
+import type { JsonValue } from '@rastrokit/sdk'
 
 import type {
   RedmineActivitiesResponse,

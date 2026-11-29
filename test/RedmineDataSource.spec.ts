@@ -1,4 +1,4 @@
-import { DataSourceContext } from '@mr-tick/sdk'
+import { DataSourceContext } from '@rastrokit/sdk'
 import { describe, expect, it } from 'vitest'
 
 import { RedmineClient } from '../src/client/RedmineClient'

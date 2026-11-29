@@ -6,7 +6,7 @@ import {
   IHttpClientConfig,
   IHttpRequestOptions,
   JsonValue,
-} from '@mr-tick/sdk'
+} from '@rastrokit/sdk'
 
 interface Budget {
   active: boolean

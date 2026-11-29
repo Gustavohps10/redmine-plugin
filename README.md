@@ -2,14 +2,14 @@
   <img src="https://raw.githubusercontent.com/Gustavohps10/redmine-plugin/main/src/icon.png" width="96" height="96" alt="Redmine Logo" />
 </p>
 
-<h1 align="center">Redmine Plugin para Mr. Tick</h1>
+<h1 align="center">Redmine Plugin para Rastro</h1>
 
 <p align="center">
-  <b>Integração oficial e Fonte de Dados Local-First para gestão de tarefas, apontamento de horas e metadados no Mr. Tick App.</b>
+  <b>Integração oficial e Fonte de Dados Local-First para gestão de tarefas, apontamento de horas e metadados no Rastro App.</b>
 </p>
 
 <p align="center">
-  <a href="https://github.com/mistertick"><img src="https://img.shields.io/badge/Mr--Tick%20SDK-%3E%3D0.12.0-blue.svg" alt="Mr-Tick SDK" /></a>
+  <a href="https://github.com/mistertick"><img src="https://img.shields.io/badge/Mr--Tick%20SDK-%3E%3D0.12.0-blue.svg" alt="rastro SDK" /></a>
   <a href="#"><img src="https://img.shields.io/badge/Capability-dataSource-orange.svg" alt="DataSource" /></a>
   <a href="https://github.com/Gustavohps10/redmine-plugin/releases"><img src="https://img.shields.io/github/v/release/Gustavohps10/redmine-plugin" alt="Version" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License" /></a>
@@ -18,7 +18,7 @@
 <br/>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Gustavohps10/redmine-plugin/main/screenshots/screenshot-1.png" width="100%" alt="Interface da Integração Redmine no Mr. Tick App" />
+  <img src="https://raw.githubusercontent.com/Gustavohps10/redmine-plugin/main/screenshots/screenshot-1.png" width="100%" alt="Interface da Integração Redmine no Rastro App" />
 </p>
 
 <br/>
@@ -30,16 +30,16 @@
 * 🔄 **Replicação Local-First (RxDB):** Sincronização inteligente e offline-first de tarefas via Atom Feed ou REST API.
 * ⏱️ **Apontamentos com 1 Clique:** Envio de horas trabalhadas direto para os chamados do Redmine com categorização de atividades e cálculo preciso UTC.
 * 📊 **Metadados Automáticos:** Sincroniza status, prioridades com cores, tipos de tarefas e papéis de membros.
-* 🚀 **Timerbar & Sidebar:** Atalhos na interface do Mr. Tick para abrir tarefas no navegador e gerenciar apontamentos.
-* 🎨 **Tema Clássico:** Visual oficial do Redmine integrado ao modo Claro e Escuro do Mr. Tick.
+* 🚀 **Timerbar & Sidebar:** Atalhos na interface do Rastro para abrir tarefas no navegador e gerenciar apontamentos.
+* 🎨 **Tema Clássico:** Visual oficial do Redmine integrado ao modo Claro e Escuro do Rastro.
 
 ---
 
 ## Idempotência de Apontamentos
 
-Apontamentos enviados pelo Mr. Tick levam um marcador de correlação (`[mc:<UUID>]`) no campo de comentários do Redmine. O plugin usa esse marcador para localizar uma criação cuja resposta se perdeu e remove o marcador dos comentários exibidos no Mr. Tick. O marcador pode ser visto por quem consultar o comentário diretamente no Redmine.
+Apontamentos enviados pelo Rastro levam um marcador de correlação (`[mc:<UUID>]`) no campo de comentários do Redmine. O plugin usa esse marcador para localizar uma criação cuja resposta se perdeu e remove o marcador dos comentários exibidos no Rastro. O marcador pode ser visto por quem consultar o comentário diretamente no Redmine.
 
-O core coordena as consultas de correlação; o create do addon faz somente o POST. Falhas transitórias de consulta são repetidas pelo mecanismo de sincronização. Se uma consulta bem-sucedida não encontrar a criação tentada, ou encontrar mais de um registro, o Mr. Tick bloqueia novos POSTs automáticos. Antes de autorizar uma nova criação, confira manualmente se o apontamento já existe no Redmine; uma nova criação autorizada ainda pode duplicar o registro se o original existir, mas não puder ser localizado.
+O core coordena as consultas de correlação; o create do addon faz somente o POST. Falhas transitórias de consulta são repetidas pelo mecanismo de sincronização. Se uma consulta bem-sucedida não encontrar a criação tentada, ou encontrar mais de um registro, o Rastro bloqueia novos POSTs automáticos. Antes de autorizar uma nova criação, confira manualmente se o apontamento já existe no Redmine; uma nova criação autorizada ainda pode duplicar o registro se o original existir, mas não puder ser localizado.
 
 ---
 
@@ -49,13 +49,13 @@ Esta revisão usa o SDK 0.12 publicado no npm, com dependência e lockfile atual
 
 O pull de apontamentos agora usa obrigatoriamente o contrato de páginas do SDK: `items`, `checkpoint`, `hasMore` e `snapshotId`. O cursor do snapshot detecta mudanças de conteúdo mesmo quando `updated_on` não muda; snapshots incompletos continuam rejeitados. Não há caminho de compatibilidade com o formato anterior de arrays. Apontamentos vinculados apenas a um projeto mantêm a tarefa ausente, sem converter o ID do projeto em ID de issue.
 
-O addon consome o SDK publicado (`@mr-tick/sdk`) e mantém o lockfile alinhado à versão mínima de API para a qual foi compilado. O CLI do SDK grava essa versão em `requiredApiVersion` ao gerar o pacote `.tladdon`. Um build com SDK vinculado localmente é útil para desenvolvimento, mas não substitui a validação da dependência publicada e do lockfile.
+O addon consome o SDK publicado (`@rastrokit/sdk`) e mantém o lockfile alinhado à versão mínima de API para a qual foi compilado. O CLI do SDK grava essa versão em `requiredApiVersion` ao gerar o pacote `.tladdon`. Um build com SDK vinculado localmente é útil para desenvolvimento, mas não substitui a validação da dependência publicada e do lockfile.
 
 O SDK 0.12 organiza o contexto em `core`, `contributions` e `host`. O Redmine registra datasource, menus, comandos e tema em `contributions`, e usa as notificações de `host`. Os IDs de comandos e temas permanecem locais ao addon; o host aplica o namespace e limpa as contribuições ao desativá-lo.
 
 ## 🔑 Configurações do Plugin
 
-Configurado nativamente pela interface do Mr. Tick App:
+Configurado nativamente pela interface do Rastro App:
 
 ```text
 ┌───────────────────────────────┬────────────────────────────────────────────────────────┐
@@ -117,7 +117,7 @@ yarn changeset status
 ---
 
 <p align="center">
-  <sub>Licenciado sob a <a href="LICENSE">MIT License</a>. Feito para o ecossistema Mr. Tick.</sub>
+  <sub>Licenciado sob a <a href="LICENSE">MIT License</a>. Feito para o ecossistema Rastro.</sub>
 </p>
 
 ## Autenticação e contrato do SDK 0.12
@@ -126,8 +126,8 @@ Os pacotes desta revisão usam `capabilities: [auth, dataSource, theme]` e `requ
 
 Credenciais de conexão são coordenadas pelo core. Respostas HTTP passam por validadores que aceitam campos legitimamente nulos ou omitidos do Redmine. O transporte preserva status e mensagens do servidor, inclusive 403. O pull de apontamentos preserva comentários ausentes sem fabricar texto ou correlação.
 
-Referências: [SDK](https://mistertick.com/docs), [conexões](https://mistertick.com/docs/apis/connections), [datasources](https://mistertick.com/docs/capabilities/datasources).
+Referências: [SDK](https://www.rastrokit.dev/docs), [conexões](https://www.rastrokit.dev/docs/apis/connections), [datasources](https://www.rastrokit.dev/docs/capabilities/datasources).
 
 ## Published SDK 0.12
 
-This revision uses `@mr-tick/sdk@^0.12.0` from npm with a committed lockfile. Connection profiles, form schemas and authenticators are registered through `contributions.connections`; datasources do not own authentication. The release pipeline generates the new package with `requiredApiVersion: ">=0.12.0"` after Changesets applies the addon version. Existing release metadata remains unchanged until then.
+This revision uses `@rastrokit/sdk@^0.12.0` from npm with a committed lockfile. Connection profiles, form schemas and authenticators are registered through `contributions.connections`; datasources do not own authentication. The release pipeline generates the new package with `requiredApiVersion: ">=0.12.0"` after Changesets applies the addon version. Existing release metadata remains unchanged until then.

@@ -841,7 +841,7 @@ __metadata:
   resolution: "@mr-tick/redmine-plugin@workspace:."
   dependencies:
     "@changesets/cli": "npm:^2.29.6"
-    "@mr-tick/sdk": "npm:^0.15.0"
+    "@rastrokit/sdk": "npm:^0.15.2"
     "@types/node": "npm:^24.3.0"
     "@typescript-eslint/parser": "npm:^8.30.1"
     eslint: "npm:^9.25.0"
@@ -855,19 +855,6 @@ __metadata:
     vitest: "npm:^3.0.0"
   languageName: unknown
   linkType: soft
-
-"@mr-tick/sdk@npm:^0.15.0":
-  version: 0.15.0
-  resolution: "@mr-tick/sdk@npm:0.15.0"
-  dependencies:
-    highlight.js: "npm:^11.11.1"
-    textile-js: "npm:^2.1.1"
-    turndown: "npm:^7.2.1"
-  bin:
-    mr-tick: dist/cli.cjs
-  checksum: 10c0/f7bbed434258f8c245ff27ba8ec75e7e8bcffeefb8c9a7cd3ae96a12e9c259dfabcb17d65d35e8f31594f4f63f73e1776966c5022ad9a4b18e5cc0238085b972
-  languageName: node
-  linkType: hard
 
 "@napi-rs/lzma-linux-x64-gnu@npm:1.5.1":
   version: 1.5.1
@@ -907,6 +894,19 @@ __metadata:
   version: 0.3.6
   resolution: "@pkgr/core@npm:0.3.6"
   checksum: 10c0/153f0f4563f505faeba13c733efa0e05e467ce1c6b941055a5fd3b4560da60fbf1dff4b11da0075f034ddda11f2842b90395f60895dde5825875b616edccc11c
+  languageName: node
+  linkType: hard
+
+"@rastrokit/sdk@npm:^0.15.2":
+  version: 0.15.2
+  resolution: "@rastrokit/sdk@npm:0.15.2"
+  dependencies:
+    highlight.js: "npm:^11.11.1"
+    textile-js: "npm:^2.1.1"
+    turndown: "npm:^7.2.1"
+  bin:
+    rastro: dist/cli.cjs
+  checksum: 10c0/765de425da556c6b9076c0be277fb773343e0e5e4c7762ad6f898c369ee2dfb3ab568abc055a4dc45434cb2eda0de8ba8eac06bbe9de068e864ca964c267d89e
   languageName: node
   linkType: hard
 

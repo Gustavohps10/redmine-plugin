@@ -9,7 +9,7 @@ import {
   Either,
   IAnalyticsProvider,
   IAnalyticsSource,
-} from '@mr-tick/sdk'
+} from '@rastrokit/sdk'
 
 import { RedmineClient } from '../client/RedmineClient'
 import { BoundedAnalyticsHttpClient } from './BoundedAnalyticsHttpClient'

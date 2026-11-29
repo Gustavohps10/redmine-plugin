@@ -7,7 +7,7 @@ import {
   PaginationOptionsDTO,
   TaskDTO,
   UpdatedTaskResult,
-} from '@mr-tick/sdk'
+} from '@rastrokit/sdk'
 
 import {
   AtomEntryDTO,

@@ -1,4 +1,4 @@
-import { AppError, Either, IHttpClient, JsonValue } from '@mr-tick/sdk'
+import { AppError, Either, IHttpClient, JsonValue } from '@rastrokit/sdk'
 import { describe, expect, it, vi } from 'vitest'
 
 import { BoundedAnalyticsHttpClient } from '../src/analytics/BoundedAnalyticsHttpClient'

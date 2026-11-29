@@ -3,7 +3,7 @@ import {
   AppError,
   Either,
   IHttpClient,
-} from '@mr-tick/sdk'
+} from '@rastrokit/sdk'
 
 import {
   RedmineActivitiesResponse,

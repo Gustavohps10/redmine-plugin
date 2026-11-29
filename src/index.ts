@@ -1,4 +1,4 @@
-import { AddonContext, IAddon } from '@mr-tick/sdk'
+import { AddonContext, IAddon } from '@rastrokit/sdk'
 
 import { RedmineAnalyticsSource } from './analytics/RedmineAnalyticsSource'
 import { RedmineClient } from './client/RedmineClient'

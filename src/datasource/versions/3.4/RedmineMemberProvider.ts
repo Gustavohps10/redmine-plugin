@@ -5,7 +5,7 @@ import {
   MemberDTO,
   PagedResultDTO,
   PaginationOptionsDTO,
-} from '@mr-tick/sdk'
+} from '@rastrokit/sdk'
 
 import { RedmineClient } from '../../../client/RedmineClient'
 import { RedmineUserAPI } from '../../../types/redmine'

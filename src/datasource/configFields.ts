@@ -1,4 +1,4 @@
-import { AddonSettingsGroup, AddonSettingsTab } from '@mr-tick/sdk'
+import { AddonSettingsGroup, AddonSettingsTab } from '@rastrokit/sdk'
 
 export const credentialFieldGroups: AddonSettingsGroup[] = [
   {

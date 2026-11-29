@@ -184,7 +184,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publish to Mr. Tick Addons Registry (Cloudflare Worker)
+      - name: Publish to Rastro Addons Registry (Cloudflare Worker)
         if: steps.changesets.outputs.hasChangesets == 'false' && steps.check_release.outputs.has_release == 'true'
         run: |
           node -e '
@@ -193,7 +193,7 @@ jobs:
               addonId: "gustavohps10-redmine",
               manifestUrl: "https://raw.githubusercontent.com/${{ github.repository }}/main/manifest.yaml"
             };
-            console.log("📡 Notificando catálogo oficial do Mr. Tick:", payload);
+            console.log("📡 Notificando catálogo oficial do Rastro:", payload);
             const res = await fetch("https://addons-manifest.rastrokit.workers.dev/", {
               method: "POST",
               headers: { "Content-Type": "application/json" },

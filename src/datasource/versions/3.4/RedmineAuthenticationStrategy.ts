@@ -1,4 +1,4 @@
-import { AppError, AuthenticationResult, Either } from '@mr-tick/sdk'
+import { AppError, AuthenticationResult, Either } from '@rastrokit/sdk'
 
 import { RedmineClient } from '../../../client/RedmineClient'
 

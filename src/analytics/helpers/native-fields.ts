@@ -2,7 +2,7 @@ import {
   AnalyticsColumnSchema,
   AnalyticsDatasetCellValue,
   AnalyticsDatasetRow,
-} from '@mr-tick/sdk'
+} from '@rastrokit/sdk'
 
 import {
   RedmineCustomField,

@@ -1,4 +1,4 @@
-import { AnalyticsColumnSchema, AppError, Either } from '@mr-tick/sdk'
+import { AnalyticsColumnSchema, AppError, Either } from '@rastrokit/sdk'
 
 import { RedmineClient } from '../../client/RedmineClient'
 import { addCustomFields, nullable } from '../helpers/native-fields'

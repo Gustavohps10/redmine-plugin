@@ -11,7 +11,7 @@ import {
   TimeEntryPullCheckpointDTO,
   TimeEntryPullPageDTO,
   UpdatedTimeEntryResult,
-} from '@mr-tick/sdk'
+} from '@rastrokit/sdk'
 
 import { RedmineClient } from '../../../client/RedmineClient'
 import {

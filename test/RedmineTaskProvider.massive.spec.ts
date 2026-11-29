@@ -1,4 +1,4 @@
-import { TaskDTO } from '@mr-tick/sdk'
+import { TaskDTO } from '@rastrokit/sdk'
 import { describe, expect, it } from 'vitest'
 
 import { RedmineClient } from '../src/client/RedmineClient'

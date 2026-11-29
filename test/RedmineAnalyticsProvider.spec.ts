@@ -4,7 +4,7 @@ import {
   AnalyticsFilterValue,
   AppError,
   Either,
-} from '@mr-tick/sdk'
+} from '@rastrokit/sdk'
 import { describe, expect, it, vi } from 'vitest'
 
 import { REDMINE_ANALYTICS_DATASETS } from '../src/analytics/manifest'

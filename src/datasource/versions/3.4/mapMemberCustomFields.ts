@@ -1,4 +1,4 @@
-import type { MemberDTO } from '@mr-tick/sdk'
+import type { MemberDTO } from '@rastrokit/sdk'
 
 import type { RedmineCustomField } from '../../../types/redmine'
 

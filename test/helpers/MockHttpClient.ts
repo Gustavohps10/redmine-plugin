@@ -1,4 +1,4 @@
-import { AppError, Either, IHttpClient, IHttpClientConfig } from '@mr-tick/sdk'
+import { AppError, Either, IHttpClient, IHttpClientConfig } from '@rastrokit/sdk'
 
 export interface MockRequestConfig {
   params?: Record<string, string | number | boolean>
