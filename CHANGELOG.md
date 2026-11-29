@@ -1,5 +1,11 @@
 # @timelapse/redmine-plugin
 
+## 0.12.1
+
+### Patch Changes
+
+- 8abfdd7: Atualiza o nome exibido do produto para Rastro.
+
 ## 0.12.0
 
 ### Minor Changes
