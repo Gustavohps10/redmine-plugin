@@ -1,5 +1,11 @@
 # @timelapse/redmine-plugin
 
+## 0.12.2
+
+### Patch Changes
+
+- bd53da4: Atualiza dependência `@rastrokit/sdk` para `^0.16.0`.
+
 ## 0.12.1
 
 ### Patch Changes
