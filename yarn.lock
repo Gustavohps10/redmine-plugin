@@ -841,7 +841,7 @@ __metadata:
   resolution: "@mr-tick/redmine-plugin@workspace:."
   dependencies:
     "@changesets/cli": "npm:^2.29.6"
-    "@rastrokit/sdk": "npm:^0.15.2"
+    "@rastrokit/sdk": "npm:^0.16.0"
     "@types/node": "npm:^24.3.0"
     "@typescript-eslint/parser": "npm:^8.30.1"
     eslint: "npm:^9.25.0"
@@ -897,16 +897,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@rastrokit/sdk@npm:^0.15.2":
-  version: 0.15.2
-  resolution: "@rastrokit/sdk@npm:0.15.2"
+"@rastrokit/sdk@npm:^0.16.0":
+  version: 0.16.0
+  resolution: "@rastrokit/sdk@npm:0.16.0"
   dependencies:
     highlight.js: "npm:^11.11.1"
     textile-js: "npm:^2.1.1"
     turndown: "npm:^7.2.1"
   bin:
     rastro: dist/cli.cjs
-  checksum: 10c0/765de425da556c6b9076c0be277fb773343e0e5e4c7762ad6f898c369ee2dfb3ab568abc055a4dc45434cb2eda0de8ba8eac06bbe9de068e864ca964c267d89e
+  checksum: 10c0/77588af34c30ac8326204767289a9775e5884f42e1be29b822e390cc086580711eb764a4d5ea7323c531110daaf9aca61854eace08000058d46564e180e40dc7
   languageName: node
   linkType: hard
 
