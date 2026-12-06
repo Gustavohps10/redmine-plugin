@@ -1,5 +1,11 @@
 # @timelapse/redmine-plugin
 
+## 0.13.0
+
+### Minor Changes
+
+- 8c25407: Declare explicit connection profile capabilities (`['dataSource', 'analytics']`) on `redmine-instance` and upgrade `@rastrokit/sdk` to `^0.17.0`.
+
 ## 0.12.2
 
 ### Patch Changes
