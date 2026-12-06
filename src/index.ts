@@ -21,6 +21,7 @@ export default class RedmineAddon implements IAddon {
         connectionProfileId: 'redmine-instance',
         cardinality: 'multi',
         default: true,
+        capabilities: ['dataSource', 'analytics'],
         allowedAuthProfileIds: ['redmine-instance'],
         defaultAuthProfileId: 'redmine-instance',
       },
