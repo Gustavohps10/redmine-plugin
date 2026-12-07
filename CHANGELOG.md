@@ -1,5 +1,11 @@
 # @timelapse/redmine-plugin
 
+## 0.13.1
+
+### Patch Changes
+
+- 9ef1264: Upgrade `@rastrokit/sdk` to `^0.18.0`.
+
 ## 0.13.0
 
 ### Minor Changes
