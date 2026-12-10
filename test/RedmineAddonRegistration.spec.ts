@@ -53,4 +53,70 @@ describe('Redmine connection registration failures', () => {
         expect(connections.unregisterProfiles).toHaveBeenCalledOnce()
     },
   )
+
+  it('registers observer capability in connection profile and cleans up on deactivate', () => {
+    const connections = {
+      registerSchema: vi.fn((): Either<AppError, void> => Either.success()),
+      unregisterSchema: vi.fn(),
+      registerProfiles: vi.fn((): Either<AppError, void> => Either.success()),
+      registerAuthenticator: vi.fn((): Either<AppError, void> =>
+        Either.success(),
+      ),
+      unregisterProfiles: vi.fn(),
+      unregisterAuthenticator: vi.fn(),
+    }
+    const registerAnalytics = vi.fn((): Either<AppError, void> =>
+      Either.success(),
+    )
+    const unregisterAnalytics = vi.fn()
+    const registerSettings = vi.fn()
+    const unregisterTheme = vi.fn()
+    const context = {
+      contributions: {
+        connections,
+        analytics: {
+          register: registerAnalytics,
+          unregister: unregisterAnalytics,
+        },
+        dataSources: { register: vi.fn() },
+        settings: { register: registerSettings },
+        menus: {
+          sidebar: { register: vi.fn() },
+          timerbar: { register: vi.fn() },
+        },
+        commands: { register: vi.fn() },
+        themes: { register: vi.fn(), unregister: unregisterTheme },
+      },
+      host: { notifications: { error: vi.fn(), success: vi.fn() } },
+    } as unknown as AddonContext
+
+    const addon = new RedmineAddon()
+    addon.activate(context)
+
+    expect(connections.registerProfiles).toHaveBeenCalledWith([
+      expect.objectContaining({
+        connectionProfileId: 'redmine-instance',
+        capabilities: expect.arrayContaining([
+          'dataSource',
+          'analytics',
+          'observer',
+        ]),
+      }),
+    ])
+    expect(registerSettings).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({
+        observerTimelineProvider: expect.any(Function),
+      }),
+    )
+
+    addon.deactivate()
+
+    expect(unregisterAnalytics).toHaveBeenCalledOnce()
+    expect(connections.unregisterProfiles).toHaveBeenCalledOnce()
+    expect(connections.unregisterAuthenticator).toHaveBeenCalledWith(
+      'redmine-instance',
+    )
+    expect(unregisterTheme).toHaveBeenCalledWith('redmine-classic-theme')
+  })
 })

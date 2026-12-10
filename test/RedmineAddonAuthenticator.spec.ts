@@ -24,6 +24,7 @@ describe('RedmineAddon Connection Authenticator', () => {
           unregister: vi.fn(),
         },
         dataSources: { register: vi.fn(), unregister: vi.fn() },
+        settings: { register: vi.fn() },
         connections: {
           registerAuthenticator,
           unregisterAuthenticator: vi.fn(() => Either.success()),
@@ -88,6 +89,7 @@ describe('RedmineAddon Connection Authenticator', () => {
           unregister: vi.fn(),
         },
         dataSources: { register: vi.fn(), unregister: vi.fn() },
+        settings: { register: vi.fn() },
         connections: {
           registerAuthenticator: vi.fn(() => Either.success()),
           unregisterAuthenticator,

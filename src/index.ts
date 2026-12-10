@@ -8,6 +8,7 @@ import {
   credentialFieldGroups,
 } from './datasource/configFields'
 import { getProvidersForVersion } from './datasource/versions/index'
+import { readRedmineTimeline } from './observer'
 import { REDMINE_CSS } from './theme'
 
 export default class RedmineAddon implements IAddon {
@@ -21,7 +22,7 @@ export default class RedmineAddon implements IAddon {
         connectionProfileId: 'redmine-instance',
         cardinality: 'multi',
         default: true,
-        capabilities: ['dataSource', 'analytics'],
+        capabilities: ['dataSource', 'analytics', 'observer'],
         allowedAuthProfileIds: ['redmine-instance'],
         defaultAuthProfileId: 'redmine-instance',
       },
@@ -111,6 +112,10 @@ export default class RedmineAddon implements IAddon {
     }
 
     context.contributions.dataSources.register(new RedmineDataSource())
+    context.contributions.settings.register([], {
+      observerTimelineProvider: (request) =>
+        readRedmineTimeline(context, request),
+    })
 
     context.contributions.menus.sidebar.register({
       id: 'redmine-sidebar',
