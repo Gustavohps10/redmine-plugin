@@ -70,9 +70,12 @@ export class RedmineClient {
   private readonly inFlightAtom = new InFlightRequests<
     Either<AppError, string>
   >()
+  private static readonly timeEntriesQueues = new Map<string, Promise<void>>()
+
   private readonly inFlightTimeEntries = new InFlightRequests<
     Either<AppError, RedmineTimeEntriesResponse>
   >()
+  private authorFilterSupported: boolean | undefined
   private readonly inFlightActivities = new InFlightRequests<
     Either<AppError, RedmineActivitiesResponse>
   >()
@@ -356,12 +359,53 @@ export class RedmineClient {
     if (validation.isFailure()) return validation.forwardFailure()
     return this.inFlightTimeEntries.run(
       InFlightRequests.keyFor('/time_entries.json', params),
-      () =>
-        this.httpClient.get<RedmineTimeEntriesResponse>('/time_entries.json', {
+      () => this.enqueueTimeEntriesRequest(params),
+    )
+  }
+
+  public getAuthorFilterSupported(): boolean | undefined {
+    return this.authorFilterSupported
+  }
+
+  public setAuthorFilterSupported(supported: boolean): void {
+    this.authorFilterSupported = supported
+  }
+
+  private async enqueueTimeEntriesRequest(
+    params: Record<string, string>,
+  ): Promise<Either<AppError, RedmineTimeEntriesResponse>> {
+    const queueKey = this.apiUrl
+    let previous = RedmineClient.timeEntriesQueues.get(queueKey)
+    if (previous === undefined) {
+      previous = Promise.resolve()
+    }
+    let release!: () => void
+    const next = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    RedmineClient.timeEntriesQueues.set(queueKey, next)
+
+    await previous
+    try {
+      const result = await this.httpClient.get<RedmineTimeEntriesResponse>(
+        '/time_entries.json',
+        {
           responseValidator: isRedmineTimeEntriesResponse,
           params,
-        }),
-    )
+        },
+      )
+      if (result.isFailure()) {
+        console.warn('[RedmineClient] listTimeEntries failed:', {
+          statusCode: result.failure.statusCode,
+          messageKey: result.failure.messageKey,
+          params,
+        })
+      }
+
+      return result
+    } finally {
+      release()
+    }
   }
 
   public async getTimeEntryById(

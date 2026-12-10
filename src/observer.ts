@@ -6,9 +6,47 @@ import {
   Either,
 } from '@rastrokit/sdk'
 
+import { InFlightRequests } from './client/InFlightRequests'
 import { type AtomEntryDTO, NativeAtomParser } from './client/NativeAtomParser'
 import { RedmineClient } from './client/RedmineClient'
 import { RedmineTimeEntriesResponse } from './types/redmine'
+
+const inFlightTimeline = new InFlightRequests<
+  Either<AppError, { items: AddonObserverTimelineItem[] }>
+>()
+
+interface CachedObserverClient {
+  readonly signature: string
+  readonly http: AddonContext['http']
+  readonly client: RedmineClient
+}
+
+const observerClients = new Map<string, CachedObserverClient>()
+
+function getOrCreateObserverClient(
+  connectionId: string,
+  http: AddonContext['http'],
+  config: {
+    apiUrl: string
+    apiKey: string
+    atomKey: string
+    version: string
+  },
+): RedmineClient {
+  const signature = `${config.apiUrl}|${config.apiKey}|${config.atomKey}|${config.version}`
+  const cached = observerClients.get(connectionId)
+  if (
+    cached !== undefined &&
+    cached.http === http &&
+    cached.signature === signature
+  ) {
+    return cached.client
+  }
+
+  const client = new RedmineClient(http, config)
+  observerClients.set(connectionId, { signature, http, client })
+  return client
+}
 
 export const readRedmineTimeline = async (
   context: AddonContext,
@@ -25,9 +63,20 @@ export const readRedmineTimeline = async (
       AppError.ValidationError('REDMINE_OBSERVER_INVALID_DATE'),
     )
 
+  return inFlightTimeline.run(`${scope.workspaceId}|${date}`, () =>
+    loadRedmineTimeline(context, scope.workspaceId, date, start),
+  )
+}
+
+async function loadRedmineTimeline(
+  context: AddonContext,
+  workspaceId: string,
+  date: string,
+  start: Date,
+): Promise<Either<AppError, { items: AddonObserverTimelineItem[] }>> {
   const end = new Date(start)
   end.setDate(end.getDate() + 1)
-  const connections = await context.core.connections.list(scope.workspaceId, {
+  const connections = await context.core.connections.list(workspaceId, {
     scope: 'own',
   })
   if (connections.isFailure()) return connections.forwardFailure()
@@ -37,7 +86,7 @@ export const readRedmineTimeline = async (
   for (const connection of connections.success) {
     if (connection.status !== 'connected') continue
     const connectionScope = {
-      workspaceId: scope.workspaceId,
+      workspaceId,
       connectionInstanceId: connection.connectionInstanceId,
     }
     const result = await context.core.connections.withCredentials(
@@ -60,12 +109,16 @@ export const readRedmineTimeline = async (
 
         let version = 'auto'
         if (typeof redmineVersion === 'string') version = redmineVersion
-        const client = new RedmineClient(context.http, {
-          apiUrl,
-          apiKey,
-          atomKey,
-          version,
-        })
+        const client = getOrCreateObserverClient(
+          connection.connectionInstanceId,
+          context.http,
+          {
+            apiUrl,
+            apiKey,
+            atomKey,
+            version,
+          },
+        )
         const activity = await readRedmineActivity(
           client,
           connection.connectionInstanceId,
@@ -255,13 +308,21 @@ async function readRecentTimeEntries(
   let byAuthor = client.getVersion() !== '3.4'
 
   if (client.getVersion() === 'auto') {
-    // Older Redmine versions silently ignore the author filter. No author has ID 0.
-    const probe = await client.listTimeEntries({
-      ...authorFilter('0'),
-      limit: '1',
-    })
-    if (probe.isFailure()) return probe.forwardFailure()
-    byAuthor = probe.success.total_count === 0
+    const cachedSupport = client.getAuthorFilterSupported()
+    if (cachedSupport !== undefined) {
+      byAuthor = cachedSupport
+    }
+
+    if (cachedSupport === undefined) {
+      // Older Redmine versions silently ignore the author filter. No author has ID 0.
+      const probe = await client.listTimeEntries({
+        ...authorFilter('0'),
+        limit: '1',
+      })
+      if (probe.isFailure()) return probe.forwardFailure()
+      byAuthor = probe.success.total_count === 0
+      client.setAuthorFilterSupported(byAuthor)
+    }
   }
 
   const params: Record<string, string> = { limit: '100' }
