@@ -302,8 +302,11 @@ describe.each([
 
   it('extracts multi-month recent reconciliation window on redmine_time_entries with adaptive subdivision on 3.4', async () => {
     const provider = create()
-    const startDate = '2026-09-01'
-    const endDate = '2026-11-30'
+    const now = new Date()
+    const endDate = now.toISOString().slice(0, 10)
+    const start = new Date(now)
+    start.setUTCDate(start.getUTCDate() - 90)
+    const startDate = start.toISOString().slice(0, 10)
     const recentIds = new Set<number>()
     let cursor: string | undefined
     let finished = false
