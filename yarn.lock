@@ -836,26 +836,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@mr-tick/redmine-plugin@workspace:.":
-  version: 0.0.0-use.local
-  resolution: "@mr-tick/redmine-plugin@workspace:."
-  dependencies:
-    "@changesets/cli": "npm:^2.29.6"
-    "@rastrokit/sdk": "npm:^0.19.0"
-    "@types/node": "npm:^24.3.0"
-    "@typescript-eslint/parser": "npm:^8.30.1"
-    eslint: "npm:^9.25.0"
-    eslint-plugin-prettier: "npm:^5.2.6"
-    eslint-plugin-simple-import-sort: "npm:^12.1.1"
-    eslint-plugin-unused-imports: "npm:^4.1.4"
-    prettier: "npm:^3.5.3"
-    rimraf: "npm:^6.0.1"
-    tsup: "npm:^8.5.0"
-    typescript: "npm:^5.8.3"
-    vitest: "npm:^3.0.0"
-  languageName: unknown
-  linkType: soft
-
 "@napi-rs/lzma-linux-x64-gnu@npm:1.5.1":
   version: 1.5.1
   resolution: "@napi-rs/lzma-linux-x64-gnu@npm:1.5.1"
@@ -896,6 +876,26 @@ __metadata:
   checksum: 10c0/153f0f4563f505faeba13c733efa0e05e467ce1c6b941055a5fd3b4560da60fbf1dff4b11da0075f034ddda11f2842b90395f60895dde5825875b616edccc11c
   languageName: node
   linkType: hard
+
+"@rastrokit/redmine-plugin@workspace:.":
+  version: 0.0.0-use.local
+  resolution: "@rastrokit/redmine-plugin@workspace:."
+  dependencies:
+    "@changesets/cli": "npm:^2.29.6"
+    "@rastrokit/sdk": "npm:^0.19.0"
+    "@types/node": "npm:^24.3.0"
+    "@typescript-eslint/parser": "npm:^8.30.1"
+    eslint: "npm:^9.25.0"
+    eslint-plugin-prettier: "npm:^5.2.6"
+    eslint-plugin-simple-import-sort: "npm:^12.1.1"
+    eslint-plugin-unused-imports: "npm:^4.1.4"
+    prettier: "npm:^3.5.3"
+    rimraf: "npm:^6.0.1"
+    tsup: "npm:^8.5.0"
+    typescript: "npm:^5.8.3"
+    vitest: "npm:^3.0.0"
+  languageName: unknown
+  linkType: soft
 
 "@rastrokit/sdk@npm:^0.19.0":
   version: 0.19.0
