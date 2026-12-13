@@ -1,6 +1,6 @@
 # Ambiente Local Multi-Versão do Redmine (Docker Matrix: 3.4, 5.1, 6.0)
 
-Este documento descreve a arquitetura do ambiente de testes multi-versão do **Redmine (3.4, 5.1 e 6.0)** via Docker Compose, permitindo desenvolvimento, validação e execução da matriz automatizada de testes de integração do addon `@mr-tick/redmine-plugin`.
+Este documento descreve a arquitetura do ambiente de testes multi-versão do **Redmine (3.4, 5.1 e 6.0)** via Docker Compose, permitindo desenvolvimento, validação e execução da matriz automatizada de testes de integração do addon `@rastrokit/redmine-plugin`.
 
 ---
 

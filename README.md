@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mistertick"><img src="https://img.shields.io/badge/Mr--Tick%20SDK-%3E%3D0.12.0-blue.svg" alt="rastro SDK" /></a>
+  <a href="https://github.com/rastrokit"><img src="https://img.shields.io/badge/Rastro%20SDK-%3E%3D0.12.0-blue.svg" alt="rastro SDK" /></a>
   <a href="#"><img src="https://img.shields.io/badge/Capability-dataSource-orange.svg" alt="DataSource" /></a>
   <a href="https://github.com/Gustavohps10/redmine-plugin/releases"><img src="https://img.shields.io/github/v/release/Gustavohps10/redmine-plugin" alt="Version" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License" /></a>
