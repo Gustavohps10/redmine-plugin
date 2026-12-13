@@ -1,5 +1,11 @@
 # @timelapse/redmine-plugin
 
+## 0.14.0
+
+### Minor Changes
+
+- 34749ca: Capture Redmine task creations, journal notes, status changes, and time entries from the activity feed and time-entry list. Preserve the facts available in each journal for display and agent context.
+
 ## 0.13.1
 
 ### Patch Changes
