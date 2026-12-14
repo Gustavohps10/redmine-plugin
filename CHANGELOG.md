@@ -1,5 +1,11 @@
 # @timelapse/redmine-plugin
 
+## 0.14.2
+
+### Patch Changes
+
+- 4eccd1a: Sign the catalog receipt embedded in official release packages so the desktop can verify the addon tier and files.
+
 ## 0.14.1
 
 ### Patch Changes
