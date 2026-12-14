@@ -1,5 +1,12 @@
 # @timelapse/redmine-plugin
 
+## 0.14.1
+
+### Patch Changes
+
+- 9192dd5: Atualiza @rastrokit/sdk e
+  equiredApiVersion para >=0.20.0.
+
 ## 0.14.0
 
 ### Minor Changes
