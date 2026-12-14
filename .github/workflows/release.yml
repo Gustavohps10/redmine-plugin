@@ -139,16 +139,26 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Package Addon (.tladdon) and Sync Manifest
+      - name: Build addon for release
         if: steps.changesets.outputs.hasChangesets == 'false' && steps.check_release.outputs.has_release == 'true'
+        run: |
+          yarn build
+          yarn sync:manifest
+
+      - name: Sign and package Addon (.tladdon) and Sync Manifest
+        if: steps.changesets.outputs.hasChangesets == 'false' && steps.check_release.outputs.has_release == 'true'
+        env:
+          RASTRO_CATALOG_SIGNING_KEY: ${{ secrets.RASTRO_CATALOG_SIGNING_KEY }}
+          RASTRO_CATALOG_KEY_ID: cat-2026-01
         run: |
           TAG_NAME="${{ steps.check_release.outputs.TAG_NAME }}"
           VERSION="${{ steps.check_release.outputs.VERSION }}"
           DOWNLOAD_URL="https://github.com/${{ github.repository }}/releases/download/${TAG_NAME}/gustavohps10-redmine-${VERSION}.tladdon"
           
-          yarn build
-          yarn sync:manifest
-          yarn pkg --download-url "$DOWNLOAD_URL"
+          : "${RASTRO_CATALOG_SIGNING_KEY:?Configure the catalog signing key before releasing}"
+          yarn pkg --download-url "$DOWNLOAD_URL" --tier free
+          unset RASTRO_CATALOG_SIGNING_KEY
+          test -s "gustavohps10-redmine-${VERSION}.tladdon.manifest.json"
           yarn sync:manifest
 
       - name: Commit and Push Updated Manifest to main
