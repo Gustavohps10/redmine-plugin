@@ -117,26 +117,6 @@ export default class RedmineAddon implements IAddon {
         readRedmineTimeline(context, request),
     })
 
-    context.contributions.menus.sidebar.register({
-      id: 'redmine-sidebar',
-      label: 'Redmine',
-      icon: 'Layers',
-      children: [
-        {
-          id: 'redmine-issues',
-          label: 'Minhas Tarefas',
-          href: '/addons/redmine/issues',
-          icon: 'ListTodo',
-        },
-        {
-          id: 'redmine-projects',
-          label: 'Projetos',
-          href: '/addons/redmine/projects',
-          icon: 'FolderGit2',
-        },
-      ],
-    })
-
     context.contributions.menus.timerbar.register({
       id: 'redmine-timerbar-popover',
       type: 'popover',
