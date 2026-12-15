@@ -1,5 +1,11 @@
 # @timelapse/redmine-plugin
 
+## 0.14.3
+
+### Patch Changes
+
+- 8aa883b: Temporarily remove the Redmine sidebar menu registration until dedicated views are ready.
+
 ## 0.14.2
 
 ### Patch Changes
