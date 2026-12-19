@@ -1,6 +1,6 @@
 {
   "name": "@rastrokit/redmine-plugin",
-  "version": "0.14.4",
+  "version": "0.14.5",
   "description": "Conector oficial do Redmine para a plataforma Rastro.",
   "author": "Gustavo <gustavoh.santos735@gmail.com>",
   "license": "MIT",
