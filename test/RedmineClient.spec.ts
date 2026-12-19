@@ -178,4 +178,63 @@ describe('RedmineClient', () => {
     })
     expect(client34.getVersion()).toBe('3.4')
   })
+
+  it('caches getCurrentUser on the client instance and activates canonical 429 cooldown on burst 403 or 429', async () => {
+    const httpClient = new MockHttpClient()
+    httpClient.setRoute('GET', '/users/current.json', 200, userFixture)
+
+    const client = new RedmineClient(httpClient, {
+      apiUrl: 'https://redmine-cache.test',
+      apiKey: 'key-123',
+    })
+
+    const first = await client.getCurrentUser()
+    const second = await client.getCurrentUser()
+    expect(first.isSuccess()).toBe(true)
+    expect(second.isSuccess()).toBe(true)
+    expect(httpClient.getRequestHistory()).toHaveLength(1)
+
+    httpClient.setRoute('POST', '/time_entries.json', 403, {}, 'HTTP 403')
+    const firstForbidden = await client.createTimeEntry({
+      time_entry: {
+        issue_id: 101,
+        activity_id: 9,
+        hours: 1,
+        spent_on: '2026-12-18',
+      },
+    })
+    expect(firstForbidden.isFailure()).toBe(true)
+    if (firstForbidden.isFailure()) {
+      expect(firstForbidden.failure.statusCode).toBe(403)
+    }
+
+    const secondForbidden = await client.createTimeEntry({
+      time_entry: {
+        issue_id: 102,
+        activity_id: 9,
+        hours: 1,
+        spent_on: '2026-12-18',
+      },
+    })
+    expect(secondForbidden.isFailure()).toBe(true)
+    if (secondForbidden.isFailure()) {
+      expect(secondForbidden.failure.statusCode).toBe(429)
+      expect(secondForbidden.failure.details?.retryAfter).toBeDefined()
+    }
+
+    const duringCooldown = await client.createTimeEntry({
+      time_entry: {
+        issue_id: 103,
+        activity_id: 9,
+        hours: 1,
+        spent_on: '2026-12-18',
+      },
+    })
+    expect(duringCooldown.isFailure()).toBe(true)
+    if (duringCooldown.isFailure()) {
+      expect(duringCooldown.failure.statusCode).toBe(429)
+      expect(duringCooldown.failure.details?.retryAfter).toBeDefined()
+    }
+    expect(httpClient.getRequestHistory()).toHaveLength(3)
+  })
 })

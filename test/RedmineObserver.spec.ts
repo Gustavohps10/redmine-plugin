@@ -269,4 +269,43 @@ describe('readRedmineTimeline', () => {
     const timestamps = result.success.items.map((item) => item.startedAt)
     expect(timestamps).toEqual([...timestamps].sort())
   })
+
+  it('caches readRedmineTimeline results for 5 minutes per connection and date', async () => {
+    const { http } = prepare('6.0')
+    const withCredentials = vi.fn(async (scope, callback) => {
+      void scope
+      return callback(
+        { apiKey: 'test-rest', atomKey: 'test-atom' },
+        { apiUrl: 'https://redmine-observer-ttl.test', redmineVersion: '6.0' },
+      )
+    })
+    const context = {
+      http,
+      core: {
+        connections: {
+          list: vi.fn(async () =>
+            Either.success([
+              { connectionInstanceId: 'conn-ttl', status: 'connected' },
+            ]),
+          ),
+          withCredentials,
+        },
+      },
+    } as unknown as AddonContext
+
+    const first = await readRedmineTimeline(context, {
+      scope: { kind: 'workspace', workspaceId: 'ws-1' },
+      date: day,
+    })
+    const requestsAfterFirst = http.getRequestHistory().length
+    const second = await readRedmineTimeline(context, {
+      scope: { kind: 'workspace', workspaceId: 'ws-1' },
+      date: day,
+    })
+
+    expect(first.isSuccess()).toBe(true)
+    expect(second.isSuccess()).toBe(true)
+    expect(requestsAfterFirst).toBe(3)
+    expect(http.getRequestHistory()).toHaveLength(3)
+  })
 })

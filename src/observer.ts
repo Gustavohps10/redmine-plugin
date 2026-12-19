@@ -11,8 +11,15 @@ import { type AtomEntryDTO, NativeAtomParser } from './client/NativeAtomParser'
 import { RedmineClient } from './client/RedmineClient'
 import { RedmineTimeEntriesResponse } from './types/redmine'
 
+const OBSERVER_ACTIVITY_TTL_MS = 5 * 60_000
+
 const inFlightTimeline = new InFlightRequests<
   Either<AppError, { items: AddonObserverTimelineItem[] }>
+>()
+
+const observerActivityCache = new Map<
+  string,
+  { readonly expiresAt: number; readonly items: AddonObserverTimelineItem[] }
 >()
 
 interface CachedObserverClient {
@@ -109,6 +116,14 @@ async function loadRedmineTimeline(
 
         let version = 'auto'
         if (typeof redmineVersion === 'string') version = redmineVersion
+        const normalizedUrl = apiUrl.replace(/\/+$/, '')
+        const activityCacheKey = `${connection.connectionInstanceId}|${date}|${normalizedUrl}`
+        const cached = observerActivityCache.get(activityCacheKey)
+        if (cached !== undefined && Date.now() < cached.expiresAt) {
+          items.push(...cached.items)
+          return Either.success()
+        }
+
         const client = getOrCreateObserverClient(
           connection.connectionInstanceId,
           context.http,
@@ -127,6 +142,10 @@ async function loadRedmineTimeline(
           end,
         )
         if (activity.isFailure()) return activity.forwardFailure()
+        observerActivityCache.set(activityCacheKey, {
+          expiresAt: Date.now() + OBSERVER_ACTIVITY_TTL_MS,
+          items: activity.success,
+        })
         items.push(...activity.success)
         return Either.success()
       },

@@ -581,4 +581,29 @@ describe('Canonical Redmine writes', () => {
       http.requests.find((request) => request.method === 'GET')?.params,
     ).toMatchObject({ user_id: '1', issue_id: '101' })
   })
+
+  it('reuses cached correlation snapshots for repeated lookups and invalidates on create', async () => {
+    const { http, provider } = setup()
+    http.setRoute('GET', '/time_entries.json', 200, {
+      total_count: 1,
+      offset: 0,
+      limit: 100,
+      time_entries: [stored],
+    })
+    http.setRoute('POST', '/time_entries.json', 201, { time_entry: stored })
+
+    const first = await provider.findByCorrelation('other-id', entry)
+    const second = await provider.findByCorrelation('local-uuid', entry)
+    expect(first.isSuccess()).toBe(true)
+    expect(second.isSuccess()).toBe(true)
+    expect(
+      http.requests.filter((request) => request.method === 'GET'),
+    ).toHaveLength(1)
+
+    await provider.create(entry)
+    await provider.findByCorrelation('local-uuid', entry)
+    expect(
+      http.requests.filter((request) => request.method === 'GET'),
+    ).toHaveLength(2)
+  })
 })

@@ -52,8 +52,13 @@ function addCorrelationMarker(
 }
 
 export class RedmineTimeEntryProvider implements ITimeEntryProvider {
+  private static readonly CORRELATION_CACHE_TTL_MS = 30_000
   public readonly timeEntryCreateIdempotency: TimeEntryCreateIdempotency =
     'reconcilable'
+  private readonly correlationSnapshotCache = new Map<
+    string,
+    { expiresAt: number; entries: TimeEntryDTO[] }
+  >()
 
   constructor(private readonly client: RedmineClient) {}
 
@@ -173,6 +178,25 @@ export class RedmineTimeEntryProvider implements ITimeEntryProvider {
     return Either.success(dto)
   }
 
+  private async getCorrelationEntries(
+    filters: Record<string, string>,
+  ): Promise<Either<AppError, TimeEntryDTO[]>> {
+    const cacheKey = JSON.stringify(filters)
+    const cached = this.correlationSnapshotCache.get(cacheKey)
+    if (cached !== undefined && Date.now() < cached.expiresAt) {
+      return Either.success(cached.entries)
+    }
+
+    const result = await this.readCompleteSnapshot(filters)
+    if (result.isFailure()) return result.forwardFailure()
+
+    this.correlationSnapshotCache.set(cacheKey, {
+      expiresAt: Date.now() + RedmineTimeEntryProvider.CORRELATION_CACHE_TTL_MS,
+      entries: result.success,
+    })
+    return Either.success(result.success)
+  }
+
   public async findByCorrelation(
     correlationId: string,
     entry: TimeEntryDTO,
@@ -185,14 +209,15 @@ export class RedmineTimeEntryProvider implements ITimeEntryProvider {
     const toDate = new Date(centerDate)
     toDate.setDate(toDate.getDate() + 1)
 
-    const result = await this.readCompleteSnapshot({
+    const entriesResult = await this.getCorrelationEntries({
       user_id: entry.user.id,
       issue_id: entry.task.id,
       from: formatLocalDateYMD(fromDate),
       to: formatLocalDateYMD(toDate),
     })
-    if (result.isFailure()) return result.forwardFailure()
-    const matches = result.success.filter(
+    if (entriesResult.isFailure()) return entriesResult.forwardFailure()
+
+    const matches = entriesResult.success.filter(
       (remoteEntry: TimeEntryDTO) =>
         remoteEntry.correlationId === correlationId,
     )
@@ -270,6 +295,7 @@ export class RedmineTimeEntryProvider implements ITimeEntryProvider {
 
     const result = await this.client.createTimeEntry(payload)
     if (result.isFailure()) return result.forwardFailure()
+    this.correlationSnapshotCache.clear()
 
     return Either.success({
       id: String(result.success.time_entry.id),
@@ -317,6 +343,7 @@ export class RedmineTimeEntryProvider implements ITimeEntryProvider {
 
     const result = await this.client.updateTimeEntry(entry.id, payload)
     if (result.isFailure()) return result.forwardFailure()
+    this.correlationSnapshotCache.clear()
 
     return Either.success({ id: entry.id })
   }
@@ -329,6 +356,7 @@ export class RedmineTimeEntryProvider implements ITimeEntryProvider {
 
     const result = await this.client.deleteTimeEntry(id)
     if (result.isFailure()) return result.forwardFailure()
+    this.correlationSnapshotCache.clear()
     return Either.success(undefined)
   }
 

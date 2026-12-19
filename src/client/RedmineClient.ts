@@ -56,11 +56,22 @@ export interface RedmineClientConfig {
 }
 
 export class RedmineClient {
+  private static readonly USER_CACHE_TTL_MS = 15 * 60_000
+  private static readonly DEFAULT_COOLDOWN_MS = 60_000
+  private static readonly CONSECUTIVE_403_WINDOW_MS = 10_000
+
   private readonly apiUrl: string
   private readonly apiKey: string
   private readonly atomKey: string
   private readonly version: string
   private readonly httpClient: IHttpClient
+  private cachedCurrentUser: {
+    expiresAt: number
+    value: RedmineUserResponse
+  } | null = null
+  private blockedUntilMs = 0
+  private consecutiveForbiddenCount = 0
+  private lastForbiddenAtMs = 0
   private readonly inFlightUsers = new InFlightRequests<
     Either<AppError, RedmineUserResponse>
   >()
@@ -204,16 +215,110 @@ export class RedmineClient {
     return Either.success(undefined)
   }
 
+  private parseRetryAfterMs(failure: AppError): number {
+    const raw = failure.details?.retryAfter
+    const first = Array.isArray(raw) ? raw[0] : raw
+    const seconds = Number(first)
+    if (Number.isFinite(seconds) && seconds > 0) {
+      return Math.min(seconds * 1000, 15 * 60_000)
+    }
+
+    return RedmineClient.DEFAULT_COOLDOWN_MS
+  }
+
+  private buildCooldownError(cooldownMs: number): AppError {
+    const remainingSeconds = Math.max(1, Math.ceil(cooldownMs / 1000))
+    return AppError.Http(429, 'RATE_LIMIT_COOLDOWN', {
+      retryAfter: [String(remainingSeconds)],
+    })
+  }
+
+  private checkCooldown(): Either<AppError, void> {
+    const now = Date.now()
+    if (now >= this.blockedUntilMs) return Either.success(undefined)
+
+    return Either.failure(this.buildCooldownError(this.blockedUntilMs - now))
+  }
+
+  private async executeRequest<T>(
+    operation: () => Promise<Either<AppError, T>>,
+  ): Promise<Either<AppError, T>> {
+    const cooldown = this.checkCooldown()
+    if (cooldown.isFailure()) return cooldown.forwardFailure()
+
+    const result = await operation()
+    if (result.isSuccess()) {
+      this.consecutiveForbiddenCount = 0
+      this.lastForbiddenAtMs = 0
+      this.blockedUntilMs = 0
+      return result
+    }
+
+    const status = result.failure.statusCode
+    if (status === 429) {
+      this.blockedUntilMs = Date.now() + this.parseRetryAfterMs(result.failure)
+      return result
+    }
+
+    if (status === 403) {
+      const now = Date.now()
+      const hasRetryAfter =
+        Array.isArray(result.failure.details?.retryAfter) &&
+        result.failure.details.retryAfter.length > 0
+
+      if (hasRetryAfter) {
+        const cooldownMs = this.parseRetryAfterMs(result.failure)
+        this.blockedUntilMs = now + cooldownMs
+        return Either.failure(this.buildCooldownError(cooldownMs))
+      }
+
+      const withinWindow =
+        now - this.lastForbiddenAtMs <= RedmineClient.CONSECUTIVE_403_WINDOW_MS
+      this.consecutiveForbiddenCount = withinWindow
+        ? this.consecutiveForbiddenCount + 1
+        : 1
+      this.lastForbiddenAtMs = now
+
+      if (this.consecutiveForbiddenCount >= 2) {
+        this.blockedUntilMs = now + RedmineClient.DEFAULT_COOLDOWN_MS
+        return Either.failure(
+          this.buildCooldownError(RedmineClient.DEFAULT_COOLDOWN_MS),
+        )
+      }
+    }
+
+    return result
+  }
+
   public async getCurrentUser(): Promise<
     Either<AppError, RedmineUserResponse>
   > {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
-    return this.inFlightUsers.run('/users/current.json', () =>
-      this.httpClient.get<RedmineUserResponse>('/users/current.json', {
-        responseValidator: isRedmineUserResponse,
-      }),
+
+    if (
+      this.cachedCurrentUser !== null &&
+      Date.now() < this.cachedCurrentUser.expiresAt
+    ) {
+      return Either.success(this.cachedCurrentUser.value)
+    }
+
+    const result = await this.inFlightUsers.run('/users/current.json', () =>
+      this.executeRequest(() =>
+        this.httpClient.get<RedmineUserResponse>('/users/current.json', {
+          responseValidator: isRedmineUserResponse,
+        }),
+      ),
     )
+
+    if (result.isSuccess()) {
+      this.cachedCurrentUser = {
+        expiresAt: Date.now() + RedmineClient.USER_CACHE_TTL_MS,
+        value: result.success,
+      }
+    }
+
+    return result
   }
 
   public async getUserById(
@@ -274,14 +379,16 @@ export class RedmineClient {
     const atomRes = await this.inFlightAtom.run(
       InFlightRequests.keyFor('activity.atom', requestParams),
       () =>
-        this.httpClient.get<string>('activity.atom', {
-          responseValidator: isTextResponse,
-          params: requestParams,
-          responseType: 'text',
-          headers: {
-            Accept: 'application/atom+xml, application/xml, text/xml',
-          },
-        }),
+        this.executeRequest(() =>
+          this.httpClient.get<string>('activity.atom', {
+            responseValidator: isTextResponse,
+            params: requestParams,
+            responseType: 'text',
+            headers: {
+              Accept: 'application/atom+xml, application/xml, text/xml',
+            },
+          }),
+        ),
     )
     if (atomRes.isFailure()) return atomRes.forwardFailure()
 
@@ -387,12 +494,11 @@ export class RedmineClient {
 
     await previous
     try {
-      const result = await this.httpClient.get<RedmineTimeEntriesResponse>(
-        '/time_entries.json',
-        {
+      const result = await this.executeRequest(() =>
+        this.httpClient.get<RedmineTimeEntriesResponse>('/time_entries.json', {
           responseValidator: isRedmineTimeEntriesResponse,
           params,
-        },
+        }),
       )
       if (result.isFailure()) {
         console.warn('[RedmineClient] listTimeEntries failed:', {
@@ -424,10 +530,12 @@ export class RedmineClient {
   ): Promise<Either<AppError, RedmineTimeEntryResponse>> {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
-    return this.httpClient.post<RedmineTimeEntryResponse>(
-      '/time_entries.json',
-      payload,
-      { responseValidator: isRedmineTimeEntryResponse },
+    return this.executeRequest(() =>
+      this.httpClient.post<RedmineTimeEntryResponse>(
+        '/time_entries.json',
+        payload,
+        { responseValidator: isRedmineTimeEntryResponse },
+      ),
     )
   }
 
@@ -437,10 +545,11 @@ export class RedmineClient {
   ): Promise<Either<AppError, void>> {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
-    const result = await this.httpClient.put<string>(
-      `/time_entries/${id}.json`,
-      payload,
-      { responseType: 'text', responseValidator: isTextResponse },
+    const result = await this.executeRequest(() =>
+      this.httpClient.put<string>(`/time_entries/${id}.json`, payload, {
+        responseType: 'text',
+        responseValidator: isTextResponse,
+      }),
     )
     if (result.isFailure()) return result.forwardFailure()
     return Either.success()
@@ -449,9 +558,11 @@ export class RedmineClient {
   public async deleteTimeEntry(id: string): Promise<Either<AppError, void>> {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
-    const result = await this.httpClient.delete<string>(
-      `/time_entries/${id}.json`,
-      { responseType: 'text', responseValidator: isTextResponse },
+    const result = await this.executeRequest(() =>
+      this.httpClient.delete<string>(`/time_entries/${id}.json`, {
+        responseType: 'text',
+        responseValidator: isTextResponse,
+      }),
     )
     if (result.isFailure()) return result.forwardFailure()
     return Either.success()
