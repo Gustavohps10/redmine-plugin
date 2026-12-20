@@ -162,6 +162,24 @@ cf_billable.possible_values = ['Sim', 'Não', 'Cortesia']
 cf_billable.is_for_all = true
 cf_billable.save!
 
+cf_reviewer = IssueCustomField.find_or_initialize_by(name: 'Responsavel Revisao')
+cf_reviewer.field_format = 'user'
+cf_reviewer.multiple = false
+cf_reviewer.is_for_all = true
+cf_reviewer.is_filter = true
+cf_reviewer.visible = true
+cf_reviewer.trackers = Tracker.all.to_a
+cf_reviewer.save!
+
+cf_qa = IssueCustomField.find_or_initialize_by(name: 'Homologador QA')
+cf_qa.field_format = 'user'
+cf_qa.multiple = true
+cf_qa.is_for_all = true
+cf_qa.is_filter = true
+cf_qa.visible = true
+cf_qa.trackers = Tracker.all.to_a
+cf_qa.save!
+
 # 8. Tarefas Base Fixas (Issue 1 e 2 para testes automatizados)
 puts "[SEED] 6. Configurando tarefas base..."
 
@@ -487,24 +505,6 @@ puts "       - #{new_entries_generated} novos lancamentos gerados."
 # 10. Cenarios de Auto-Discovery de Participacao e Campos Customizados de Usuario
 puts "[SEED] 8. Configurando campos customizados de usuario e cenarios de auto-discovery..."
 
-cf_reviewer = IssueCustomField.find_or_initialize_by(name: 'Responsavel Revisao')
-cf_reviewer.field_format = 'user'
-cf_reviewer.multiple = false
-cf_reviewer.is_for_all = true
-cf_reviewer.is_filter = true
-cf_reviewer.visible = true
-cf_reviewer.trackers = Tracker.all.to_a
-cf_reviewer.save!
-
-cf_qa = IssueCustomField.find_or_initialize_by(name: 'Homologador QA')
-cf_qa.field_format = 'user'
-cf_qa.multiple = true
-cf_qa.is_for_all = true
-cf_qa.is_filter = true
-cf_qa.visible = true
-cf_qa.trackers = Tracker.all.to_a
-cf_qa.save!
-
 def ensure_auto_discovery_issues(prefix, count)
   existing = Issue.where("subject LIKE ?", "#{prefix}%").count
   return if existing >= count
@@ -515,7 +515,7 @@ def ensure_auto_discovery_issues(prefix, count)
 end
 
 User.current = admin_user
-discovery_project = projects['test-project']
+discovery_project = Project.find(projects['test-project'].id)
 
 ensure_auto_discovery_issues("[SEED-DEV-#{carlos_dev.id}] Assigned", 5) do |idx|
   Issue.create!(
@@ -563,7 +563,7 @@ ensure_auto_discovery_issues("[SEED-DEV-#{carlos_dev.id}] CF Single Revisor", 5)
     priority: priority_normal,
     author: admin_user,
     subject: "[SEED-DEV-#{carlos_dev.id}] CF Single Revisor #{idx + 1}",
-    custom_field_values: { cf_reviewer.id => carlos_dev.id.to_s }
+    custom_field_values: { cf_reviewer.id.to_s => carlos_dev.id.to_s }
   )
 end
 
@@ -575,7 +575,7 @@ ensure_auto_discovery_issues("[SEED-DEV-#{carlos_dev.id}] CF Multi QA", 5) do |i
     priority: priority_normal,
     author: admin_user,
     subject: "[SEED-DEV-#{carlos_dev.id}] CF Multi QA #{idx + 1}",
-    custom_field_values: { cf_qa.id => [admin_user.id.to_s, carlos_dev.id.to_s] }
+    custom_field_values: { cf_qa.id.to_s => [admin_user.id.to_s, carlos_dev.id.to_s] }
   )
 end
 
