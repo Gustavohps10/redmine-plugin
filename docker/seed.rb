@@ -484,6 +484,117 @@ end
 
 puts "       - #{new_entries_generated} novos lancamentos gerados."
 
+# 10. Cenarios de Auto-Discovery de Participacao e Campos Customizados de Usuario
+puts "[SEED] 8. Configurando campos customizados de usuario e cenarios de auto-discovery..."
+
+cf_reviewer = IssueCustomField.find_or_initialize_by(name: 'Responsavel Revisao')
+cf_reviewer.field_format = 'user'
+cf_reviewer.multiple = false
+cf_reviewer.is_for_all = true
+cf_reviewer.is_filter = true
+cf_reviewer.visible = true
+cf_reviewer.trackers = Tracker.all.to_a
+cf_reviewer.save!
+
+cf_qa = IssueCustomField.find_or_initialize_by(name: 'Homologador QA')
+cf_qa.field_format = 'user'
+cf_qa.multiple = true
+cf_qa.is_for_all = true
+cf_qa.is_filter = true
+cf_qa.visible = true
+cf_qa.trackers = Tracker.all.to_a
+cf_qa.save!
+
+def ensure_auto_discovery_issues(prefix, count)
+  existing = Issue.where("subject LIKE ?", "#{prefix}%").count
+  return if existing >= count
+
+  (existing...count).each do |idx|
+    yield(idx)
+  end
+end
+
+User.current = admin_user
+discovery_project = projects['test-project']
+
+ensure_auto_discovery_issues("[SEED-DEV-#{carlos_dev.id}] Assigned", 5) do |idx|
+  Issue.create!(
+    project: discovery_project,
+    tracker: tracker_feature,
+    status: status_new,
+    priority: priority_normal,
+    author: admin_user,
+    assigned_to: carlos_dev,
+    subject: "[SEED-DEV-#{carlos_dev.id}] Assigned #{idx + 1}"
+  )
+end
+
+ensure_auto_discovery_issues("[SEED-DEV-#{carlos_dev.id}] Commented", 5) do |idx|
+  iss = Issue.create!(
+    project: discovery_project,
+    tracker: tracker_feature,
+    status: status_new,
+    priority: priority_normal,
+    author: admin_user,
+    assigned_to: admin_user,
+    subject: "[SEED-DEV-#{carlos_dev.id}] Commented #{idx + 1}"
+  )
+  Journal.create!(journalized: iss, user: carlos_dev, notes: "Participation note #{idx + 1}")
+end
+
+ensure_auto_discovery_issues("[SEED-DEV-#{carlos_dev.id}] Watched", 5) do |idx|
+  iss = Issue.create!(
+    project: discovery_project,
+    tracker: tracker_feature,
+    status: status_new,
+    priority: priority_normal,
+    author: admin_user,
+    assigned_to: admin_user,
+    subject: "[SEED-DEV-#{carlos_dev.id}] Watched #{idx + 1}"
+  )
+  iss.set_watcher(carlos_dev, true)
+end
+
+ensure_auto_discovery_issues("[SEED-DEV-#{carlos_dev.id}] CF Single Revisor", 5) do |idx|
+  Issue.create!(
+    project: discovery_project,
+    tracker: tracker_feature,
+    status: status_new,
+    priority: priority_normal,
+    author: admin_user,
+    subject: "[SEED-DEV-#{carlos_dev.id}] CF Single Revisor #{idx + 1}",
+    custom_field_values: { cf_reviewer.id => carlos_dev.id.to_s }
+  )
+end
+
+ensure_auto_discovery_issues("[SEED-DEV-#{carlos_dev.id}] CF Multi QA", 5) do |idx|
+  Issue.create!(
+    project: discovery_project,
+    tracker: tracker_feature,
+    status: status_new,
+    priority: priority_normal,
+    author: admin_user,
+    subject: "[SEED-DEV-#{carlos_dev.id}] CF Multi QA #{idx + 1}",
+    custom_field_values: { cf_qa.id => [admin_user.id.to_s, carlos_dev.id.to_s] }
+  )
+end
+
+ensure_auto_discovery_issues("[SEED-DECOY-#{carlos_dev.id}] Non-user CF decoy", 3) do |idx|
+  Issue.create!(
+    project: discovery_project,
+    tracker: tracker_feature,
+    status: status_new,
+    priority: priority_normal,
+    author: admin_user,
+    assigned_to: admin_user,
+    subject: "[SEED-DECOY-#{carlos_dev.id}] Non-user CF decoy #{idx + 1}",
+    custom_field_values: {
+      cf_story_points.id => carlos_dev.id.to_s,
+      cf_environment.id => carlos_dev.id.to_s
+    }
+  )
+end
+
 ActiveRecord::Base.connection.tables.each do |t|
   ActiveRecord::Base.connection.reset_pk_sequence!(t) rescue nil
 end

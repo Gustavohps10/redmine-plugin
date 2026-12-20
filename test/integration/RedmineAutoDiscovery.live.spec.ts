@@ -12,7 +12,52 @@ const DOCKER_TARGETS = [
 
 const NON_ADMIN_KEY = 'carlosapikeyredmine1234567890abcdef'
 const ADMIN_KEY = 'testapikeyredmine1234567890abcdef'
-const NON_ADMIN_MEMBER_ID = '5'
+
+interface CustomFieldLookup {
+  readonly id: number
+  readonly name: string
+  readonly field_format: string
+}
+
+async function resolveSeededMetadata(apiUrl: string): Promise<{
+  readonly nonAdminMemberId: string
+  readonly adminUserId: string
+  readonly reviewerCfId: string
+  readonly qaCfId: string
+  readonly storyPointsCfId: string
+  readonly demandTypeCfId: string
+  readonly environmentCfId: string
+}> {
+  const userResp = await fetch(`${apiUrl}/users/current.json`, {
+    headers: { 'X-Redmine-API-Key': NON_ADMIN_KEY },
+  })
+  const userData = (await userResp.json()) as { user: { id: number } }
+
+  const adminUserResp = await fetch(`${apiUrl}/users/current.json`, {
+    headers: { 'X-Redmine-API-Key': ADMIN_KEY },
+  })
+  const adminUserData = (await adminUserResp.json()) as { user: { id: number } }
+
+  const cfResp = await fetch(`${apiUrl}/custom_fields.json`, {
+    headers: { 'X-Redmine-API-Key': ADMIN_KEY },
+  })
+  const cfData = (await cfResp.json()) as { custom_fields: CustomFieldLookup[] }
+  const findCfId = (name: string): string => {
+    const found = cfData.custom_fields.find((cf) => cf.name === name)
+    expect(found).toBeDefined()
+    return String(found?.id)
+  }
+
+  return {
+    nonAdminMemberId: String(userData.user.id),
+    adminUserId: String(adminUserData.user.id),
+    reviewerCfId: findCfId('Responsavel Revisao'),
+    qaCfId: findCfId('Homologador QA'),
+    storyPointsCfId: findCfId('Story Points'),
+    demandTypeCfId: findCfId('Tipo de Demanda'),
+    environmentCfId: findCfId('Ambiente'),
+  }
+}
 
 describe.each(DOCKER_TARGETS)(
   'Docker Redmine $version Zero-Config Auto-Discovery & Sync',
@@ -20,6 +65,7 @@ describe.each(DOCKER_TARGETS)(
     const apiUrl = `http://127.0.0.1:${port}`
 
     it('non-admin automatically captures assigned, commented, watched, single user CF & multi user CF tasks without leaking decoys', async () => {
+      const meta = await resolveSeededMetadata(apiUrl)
       const client = new RedmineClient(new AxiosHttpClient(), {
         apiUrl,
         apiKey: NON_ADMIN_KEY,
@@ -27,7 +73,7 @@ describe.each(DOCKER_TARGETS)(
       const provider = new RedmineTaskProvider(client)
 
       const res = await provider.pull(
-        NON_ADMIN_MEMBER_ID,
+        meta.nonAdminMemberId,
         { updatedAt: new Date(0), id: '' },
         100,
       )
@@ -38,44 +84,54 @@ describe.each(DOCKER_TARGETS)(
       const titles = res.success.map((t) => t.title)
       expect(
         titles.some((t) =>
-          t.includes(`[SEED-DEV-${NON_ADMIN_MEMBER_ID}] Assigned`),
+          t.includes(`[SEED-DEV-${meta.nonAdminMemberId}] Assigned`),
         ),
       ).toBe(true)
       expect(
         titles.some((t) =>
-          t.includes(`[SEED-DEV-${NON_ADMIN_MEMBER_ID}] Commented`),
+          t.includes(`[SEED-DEV-${meta.nonAdminMemberId}] Commented`),
         ),
       ).toBe(true)
       expect(
         titles.some((t) =>
-          t.includes(`[SEED-DEV-${NON_ADMIN_MEMBER_ID}] Watched`),
+          t.includes(`[SEED-DEV-${meta.nonAdminMemberId}] Watched`),
         ),
       ).toBe(true)
       expect(
         titles.some((t) =>
-          t.includes(`[SEED-DEV-${NON_ADMIN_MEMBER_ID}] CF Single Revisor`),
+          t.includes(`[SEED-DEV-${meta.nonAdminMemberId}] CF Single Revisor`),
         ),
       ).toBe(true)
       expect(
         titles.some((t) =>
-          t.includes(`[SEED-DEV-${NON_ADMIN_MEMBER_ID}] CF Multi QA`),
+          t.includes(`[SEED-DEV-${meta.nonAdminMemberId}] CF Multi QA`),
         ),
       ).toBe(true)
 
       const leakedDecoys = titles.filter((t) =>
-        t.includes(`[SEED-DECOY-${NON_ADMIN_MEMBER_ID}]`),
+        t.includes(`[SEED-DECOY-${meta.nonAdminMemberId}]`),
       )
       expect(leakedDecoys).toEqual([])
-      expect(client.getParticipationCustomFieldIds()).toContain('5')
-      expect(client.getParticipationCustomFieldIds()).toContain('6')
-      expect(client.isRejectedParticipationCustomField('3')).toBe(true)
-      expect(client.getParticipationCustomFieldIds()).not.toContain('7')
-      expect(client.getParticipationCustomFieldIds()).not.toContain('8')
-      expect(client.getParticipationCustomFieldIds()).not.toContain('9')
-      expect(client.getParticipationCustomFieldIds()).not.toContain('10')
+      expect(client.getParticipationCustomFieldIds()).toContain(
+        meta.reviewerCfId,
+      )
+      expect(client.getParticipationCustomFieldIds()).toContain(meta.qaCfId)
+      expect(
+        client.isRejectedParticipationCustomField(meta.storyPointsCfId),
+      ).toBe(true)
+      expect(client.getParticipationCustomFieldIds()).not.toContain(
+        meta.demandTypeCfId,
+      )
+      expect(client.getParticipationCustomFieldIds()).not.toContain(
+        meta.environmentCfId,
+      )
+      expect(client.getParticipationCustomFieldIds()).not.toContain(
+        meta.storyPointsCfId,
+      )
     }, 30_000)
 
-    it('admin automatically discovers user custom fields via /custom_fields.json and catches unassigned issue #648', async () => {
+    it('admin automatically discovers user custom fields via /custom_fields.json and catches unassigned issue', async () => {
+      const meta = await resolveSeededMetadata(apiUrl)
       const client = new RedmineClient(new AxiosHttpClient(), {
         apiUrl,
         apiKey: ADMIN_KEY,
@@ -83,7 +139,7 @@ describe.each(DOCKER_TARGETS)(
       const provider = new RedmineTaskProvider(client)
 
       const res = await provider.pull(
-        '1',
+        meta.adminUserId,
         { updatedAt: new Date(0), id: '' },
         100,
       )
@@ -91,11 +147,19 @@ describe.each(DOCKER_TARGETS)(
       if (res.isFailure()) return
 
       expect(client.isAdminCustomFieldsAvailable()).toBe(true)
-      expect(client.getParticipationCustomFieldIds()).toContain('5')
-      expect(client.getParticipationCustomFieldIds()).toContain('6')
-      expect(client.getParticipationCustomFieldIds()).not.toContain('1')
-      expect(client.getParticipationCustomFieldIds()).not.toContain('2')
-      expect(client.getParticipationCustomFieldIds()).not.toContain('3')
+      expect(client.getParticipationCustomFieldIds()).toContain(
+        meta.reviewerCfId,
+      )
+      expect(client.getParticipationCustomFieldIds()).toContain(meta.qaCfId)
+      expect(client.getParticipationCustomFieldIds()).not.toContain(
+        meta.demandTypeCfId,
+      )
+      expect(client.getParticipationCustomFieldIds()).not.toContain(
+        meta.environmentCfId,
+      )
+      expect(client.getParticipationCustomFieldIds()).not.toContain(
+        meta.storyPointsCfId,
+      )
     }, 30_000)
   },
 )
