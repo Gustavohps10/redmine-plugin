@@ -1,5 +1,11 @@
 # @timelapse/redmine-plugin
 
+## 0.14.6
+
+### Patch Changes
+
+- 9d2637e: Implement zero-config participation custom field auto-discovery, tighten sync request budgets, share 403/429 origin cooldowns silently without surfacing CF noise, and harden observer and pagination behavior.
+
 ## 0.14.5
 
 ### Patch Changes
