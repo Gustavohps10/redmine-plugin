@@ -163,6 +163,7 @@ describe('Orçamento de requests do conector Redmine (HTTP real)', () => {
       apiUrl: `http://127.0.0.1:${address.port}`,
       apiKey: 'local-test-only',
       atomKey: ATOM_KEY,
+      pageSpacingMs: 15,
     })
   })
 
@@ -234,7 +235,7 @@ describe('Orçamento de requests do conector Redmine (HTTP real)', () => {
         'EXTERNAL_UPDATE',
       )
       expect(second.items).toHaveLength(TOTAL_ENTRIES)
-    })
+    }, 15000)
 
     it('duas janelas iniciando o mesmo scan ao mesmo tempo compartilham o snapshot', async () => {
       const provider = new RedmineTimeEntryProvider(client)
@@ -338,7 +339,8 @@ describe('Orçamento de requests do conector Redmine (HTTP real)', () => {
       expect(first.isSuccess() && second.isSuccess()).toBe(true)
       expect(count('/activity.atom')).toBe(1)
       expect(count('/users/1.json')).toBe(1)
-      expect(count('/issues.json')).toBe(2)
+      // 1x assigned + 1x updated_by + 1x watcher_id + 1x one-time non-admin sample + 1x Atom enrichment (coalesced: zero duplication across both windows)
+      expect(count('/issues.json')).toBe(5)
     })
   })
 })

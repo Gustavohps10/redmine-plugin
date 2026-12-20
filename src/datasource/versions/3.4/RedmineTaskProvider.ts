@@ -9,6 +9,7 @@ import {
   UpdatedTaskResult,
 } from '@rastrokit/sdk'
 
+import { InFlightRequests } from '../../../client/InFlightRequests'
 import {
   AtomEntryDTO,
   NativeAtomParser,
@@ -80,7 +81,169 @@ class AtomTaskMatcher {
   }
 }
 
+function isNumericToken(raw: string): boolean {
+  return /^[1-9]\d*$/.test(raw.trim())
+}
+
+function issueMatchesMemberCustomField(
+  issue: RedmineIssueAPI,
+  cfId: string,
+  memberId: string,
+): boolean {
+  if (!issue.custom_fields) return false
+
+  for (const field of issue.custom_fields) {
+    if (String(field.id) !== cfId) continue
+
+    if (typeof field.value === 'string') {
+      return field.value.trim() === memberId
+    }
+
+    if (Array.isArray(field.value)) {
+      return field.value.some((item) => String(item).trim() === memberId)
+    }
+
+    return false
+  }
+
+  return false
+}
+
+interface NonAdminCustomFieldScan {
+  candidateIds: Set<string>
+  nonNumericIds: Set<string>
+  sawNonMemberMatch: Map<string, boolean>
+  sawPositiveNumericValue: Set<string>
+}
+
+function collectNonAdminCustomFieldCandidates(
+  issues: readonly RedmineIssueAPI[],
+  memberId: string,
+): NonAdminCustomFieldScan {
+  const candidateIds = new Set<string>()
+  const nonNumericIds = new Set<string>()
+  const sawNonMemberMatch = new Map<string, boolean>()
+  const sawPositiveNumericValue = new Set<string>()
+
+  for (const issue of issues) {
+    if (!issue.custom_fields) continue
+
+    for (const field of issue.custom_fields) {
+      const cfId = String(field.id)
+      candidateIds.add(cfId)
+
+      if (field.value === undefined || field.value === null) {
+        sawNonMemberMatch.set(cfId, true)
+        continue
+      }
+
+      if (typeof field.value === 'string') {
+        const trimmed = field.value.trim()
+        if (trimmed.length === 0) {
+          sawNonMemberMatch.set(cfId, true)
+          continue
+        }
+        if (!isNumericToken(trimmed)) {
+          nonNumericIds.add(cfId)
+          continue
+        }
+        sawPositiveNumericValue.add(cfId)
+        if (trimmed !== memberId) {
+          sawNonMemberMatch.set(cfId, true)
+        }
+        continue
+      }
+
+      if (Array.isArray(field.value)) {
+        if (field.value.length === 0) {
+          sawNonMemberMatch.set(cfId, true)
+          continue
+        }
+        let hasInvalidToken = false
+        let containsMember = false
+        let hasPositiveItem = false
+        for (const item of field.value) {
+          const itemStr = String(item).trim()
+          if (itemStr.length === 0) continue
+          if (!isNumericToken(itemStr)) {
+            hasInvalidToken = true
+            break
+          }
+          hasPositiveItem = true
+          if (itemStr === memberId) {
+            containsMember = true
+          }
+        }
+        if (hasInvalidToken) {
+          nonNumericIds.add(cfId)
+          continue
+        }
+        if (hasPositiveItem) {
+          sawPositiveNumericValue.add(cfId)
+        }
+        if (!containsMember) {
+          sawNonMemberMatch.set(cfId, true)
+        }
+      }
+    }
+  }
+
+  return {
+    candidateIds,
+    nonNumericIds,
+    sawNonMemberMatch,
+    sawPositiveNumericValue,
+  }
+}
+
+function minCutoffMs(
+  current: number | undefined,
+  incoming: number | undefined,
+): number | undefined {
+  if (incoming === undefined) return current
+  if (current === undefined) return incoming
+  return Math.min(current, incoming)
+}
+
+function finalizePullBatch(
+  tasksMap: Map<string, TaskDTO>,
+  batch: number,
+  saturatedCutoffMs?: number,
+): TaskDTO[] {
+  const candidates: TaskDTO[] = []
+
+  for (const task of tasksMap.values()) {
+    if (
+      saturatedCutoffMs !== undefined &&
+      task.updatedAt.getTime() > saturatedCutoffMs
+    ) {
+      continue
+    }
+    candidates.push(task)
+  }
+
+  candidates.sort((a, b) => {
+    const timeDiff = a.updatedAt.getTime() - b.updatedAt.getTime()
+    if (timeDiff !== 0) return timeDiff
+    return Number(a.id) - Number(b.id)
+  })
+
+  if (
+    saturatedCutoffMs !== undefined &&
+    batch > 0 &&
+    candidates.length > batch
+  ) {
+    return candidates.slice(0, batch)
+  }
+
+  return candidates
+}
+
 export class RedmineTaskProvider implements ITaskProvider {
+  private readonly inFlightPulls = new InFlightRequests<
+    Either<AppError, TaskDTO[]>
+  >()
+
   private recentLoggedTaskIdsCache: {
     memberId: string
     timestamp: number
@@ -100,11 +263,18 @@ export class RedmineTaskProvider implements ITaskProvider {
     checkpoint: { updatedAt: Date; id: string },
     batch: number,
   ): Promise<Either<AppError, TaskDTO[]>> {
-    if (this.client.hasAtomFeed()) {
-      return this.pullViaAtom(memberId, checkpoint, batch)
-    }
+    const checkpointMs = Number.isNaN(checkpoint.updatedAt.getTime())
+      ? 0
+      : checkpoint.updatedAt.getTime()
+    const key = `${memberId}:${checkpointMs}:${checkpoint.id}:${batch}`
 
-    return this.pullViaRest(memberId, checkpoint, batch)
+    return this.inFlightPulls.run(key, () => {
+      if (this.client.hasAtomFeed()) {
+        return this.pullViaAtom(memberId, checkpoint, batch)
+      }
+
+      return this.pullViaRest(memberId, checkpoint, batch)
+    })
   }
 
   private async resolveTargetUser(
@@ -127,6 +297,327 @@ export class RedmineTaskProvider implements ITaskProvider {
     }
     this.targetUserCache = resolved
     return resolved
+  }
+
+  private async fetchRawIssuesByFilter(
+    extraParams: Record<string, string>,
+    checkpoint: { updatedAt: Date; id: string },
+    batch: number,
+  ): Promise<
+    Either<
+      AppError,
+      {
+        issues: RedmineIssueAPI[]
+        tasks: TaskDTO[]
+        saturatedCutoffMs?: number
+      }
+    >
+  > {
+    const effectiveLimit = batch > 0 ? Math.min(batch, 100) : 100
+    const params: Record<string, string> = {
+      status_id: '*',
+      sort: 'updated_on:asc,id:asc',
+      limit: String(effectiveLimit),
+      ...extraParams,
+    }
+
+    const checkpointDate = checkpoint.updatedAt
+    const hasValidCheckpoint =
+      checkpointDate &&
+      !isNaN(checkpointDate.getTime()) &&
+      checkpointDate.getTime() > 0
+
+    if (hasValidCheckpoint) {
+      params.updated_on = `>=${checkpointDate.toISOString().split('.')[0]}Z`
+    }
+
+    const issuesResult = await this.client.listIssues(params)
+    if (issuesResult.isFailure()) return issuesResult.forwardFailure()
+
+    const rawIssues = issuesResult.success.issues
+    let saturatedCutoffMs: number | undefined
+    if (rawIssues.length >= effectiveLimit) {
+      const lastRaw = rawIssues[rawIssues.length - 1]
+      if (lastRaw !== undefined) {
+        const parsedMs = new Date(lastRaw.updated_on).getTime()
+        if (Number.isFinite(parsedMs)) {
+          saturatedCutoffMs = parsedMs
+        }
+      }
+    }
+
+    const filteredRaw: RedmineIssueAPI[] = []
+    const mappedTasks: TaskDTO[] = []
+
+    for (const issue of rawIssues) {
+      const task = this.mapIssueToTaskDTO(issue)
+
+      if (hasValidCheckpoint) {
+        const issueTime = task.updatedAt.getTime()
+        const checkTime = checkpointDate.getTime()
+        if (issueTime < checkTime) continue
+        if (issueTime === checkTime && Number(task.id) <= Number(checkpoint.id))
+          continue
+      }
+
+      filteredRaw.push(issue)
+      mappedTasks.push(task)
+      if (mappedTasks.length >= effectiveLimit) break
+    }
+
+    return Either.success({
+      issues: filteredRaw,
+      tasks: mappedTasks,
+      saturatedCutoffMs,
+    })
+  }
+
+  private async fetchAssignedTasks(
+    memberId: string,
+    checkpoint: { updatedAt: Date; id: string },
+    batch: number,
+  ): Promise<
+    Either<
+      AppError,
+      {
+        issues: RedmineIssueAPI[]
+        tasks: TaskDTO[]
+        saturatedCutoffMs?: number
+      }
+    >
+  > {
+    const filter: Record<string, string> = {}
+    if (memberId) filter.assigned_to_id = memberId
+    return this.fetchRawIssuesByFilter(filter, checkpoint, batch)
+  }
+
+  private async ensureUserCustomFieldsDiscovered(
+    memberId: string,
+    seenIssues: readonly RedmineIssueAPI[],
+  ): Promise<Either<AppError, void>> {
+    if (!memberId) return Either.success(undefined)
+
+    if (!this.client.isAdminCustomFieldsChecked()) {
+      const fieldsRes = await this.client.getCustomFields()
+      if (fieldsRes.isSuccess()) {
+        const userFieldIds: string[] = []
+        for (const cf of fieldsRes.success.custom_fields) {
+          if (cf.customized_type === 'issue' && cf.field_format === 'user') {
+            userFieldIds.push(String(cf.id))
+          }
+        }
+        this.client.markAdminCustomFieldsResolved(userFieldIds)
+        return Either.success(undefined)
+      }
+
+      const status = fieldsRes.failure.statusCode
+      if (status === 401 || status === 429 || status >= 500) {
+        return fieldsRes.forwardFailure()
+      }
+
+      this.client.markAdminCustomFieldsUnavailable()
+    }
+
+    if (this.client.isAdminCustomFieldsAvailable()) {
+      return Either.success(undefined)
+    }
+
+    const inspectionIssues: RedmineIssueAPI[] = [...seenIssues]
+    let sampleTotalCount = Math.max(
+      seenIssues.length,
+      this.client.getNonAdminSampleTotalCount(),
+    )
+
+    if (!this.client.isNonAdminSampleProbed()) {
+      const sampleRes = await this.client.listIssues({
+        status_id: '*',
+        sort: 'updated_on:desc',
+        limit: '50',
+      })
+      if (sampleRes.isFailure()) {
+        const status = sampleRes.failure.statusCode
+        if (
+          status === 401 ||
+          status === 403 ||
+          status === 429 ||
+          status >= 500
+        ) {
+          return sampleRes.forwardFailure()
+        }
+        this.client.markNonAdminSampleProbed(sampleTotalCount)
+      }
+      if (sampleRes.isSuccess()) {
+        inspectionIssues.push(...sampleRes.success.issues)
+        sampleTotalCount = Math.max(
+          sampleTotalCount,
+          sampleRes.success.total_count,
+        )
+      }
+    }
+
+    if (inspectionIssues.length === 0) {
+      this.client.markNonAdminSampleProbed(sampleTotalCount)
+      return Either.success(undefined)
+    }
+
+    const scan = collectNonAdminCustomFieldCandidates(
+      inspectionIssues,
+      memberId,
+    )
+    const knownSet = new Set(this.client.getParticipationCustomFieldIds())
+
+    for (const cfId of scan.candidateIds) {
+      if (scan.nonNumericIds.has(cfId)) {
+        this.client.markRejectedParticipationCustomField(cfId)
+        continue
+      }
+      if (!scan.sawPositiveNumericValue.has(cfId)) {
+        continue
+      }
+      if (
+        this.client.isRejectedParticipationCustomField(cfId) ||
+        knownSet.has(cfId)
+      ) {
+        continue
+      }
+
+      const probeRes = await this.client.listIssues(
+        {
+          status_id: '*',
+          limit: '5',
+          [`cf_${cfId}`]: 'me',
+        },
+        { ignoreForbiddenCooldown: true },
+      )
+      if (probeRes.isFailure()) {
+        const status = probeRes.failure.statusCode
+        if (
+          status === 401 ||
+          status === 403 ||
+          status === 429 ||
+          status >= 500
+        ) {
+          return probeRes.forwardFailure()
+        }
+        this.client.markRejectedParticipationCustomField(cfId)
+        continue
+      }
+
+      const returned = probeRes.success.issues
+      const hasMismatch = returned.some(
+        (iss) => !issueMatchesMemberCustomField(iss, cfId, memberId),
+      )
+      if (hasMismatch) {
+        this.client.markRejectedParticipationCustomField(cfId)
+        continue
+      }
+
+      if (
+        returned.length > 0 &&
+        (probeRes.success.total_count < sampleTotalCount ||
+          scan.sawNonMemberMatch.get(cfId) === true)
+      ) {
+        this.client.markDiscoveredParticipationCustomField(cfId)
+        knownSet.add(cfId)
+        continue
+      }
+
+      this.client.markRejectedParticipationCustomField(cfId)
+    }
+
+    this.client.markNonAdminSampleProbed(sampleTotalCount)
+    return Either.success(undefined)
+  }
+
+  private async fetchSupplementaryUserTasks(
+    memberId: string,
+    checkpoint: { updatedAt: Date; id: string },
+    batch: number,
+    tasksMap: Map<string, TaskDTO>,
+    seenIssues: RedmineIssueAPI[],
+  ): Promise<Either<AppError, number | undefined>> {
+    if (!memberId) return Either.success(undefined)
+
+    let saturatedCutoffMs: number | undefined
+    const participatedFilters: Record<string, string>[] = []
+    if (this.client.getSyncParticipatedIssues()) {
+      participatedFilters.push(
+        { updated_by: memberId },
+        { watcher_id: memberId },
+      )
+    }
+
+    for (const filter of participatedFilters) {
+      const res = await this.fetchRawIssuesByFilter(filter, checkpoint, batch)
+      if (res.isFailure()) {
+        if (
+          res.failure.statusCode === 401 ||
+          res.failure.statusCode === 403 ||
+          res.failure.statusCode === 429 ||
+          res.failure.statusCode >= 500
+        ) {
+          return res.forwardFailure()
+        }
+        continue
+      }
+
+      saturatedCutoffMs = minCutoffMs(
+        saturatedCutoffMs,
+        res.success.saturatedCutoffMs,
+      )
+      seenIssues.push(...res.success.issues)
+      for (const task of res.success.tasks) {
+        if (!tasksMap.has(task.id)) {
+          tasksMap.set(task.id, task)
+        }
+      }
+    }
+
+    const discoveryRes = await this.ensureUserCustomFieldsDiscovered(
+      memberId,
+      seenIssues,
+    )
+    if (discoveryRes.isFailure()) return discoveryRes.forwardFailure()
+
+    for (const cfId of this.client.getParticipationCustomFieldIds()) {
+      const res = await this.fetchRawIssuesByFilter(
+        { [`cf_${cfId}`]: 'me' },
+        checkpoint,
+        batch,
+      )
+      if (res.isFailure()) {
+        if (
+          res.failure.statusCode === 401 ||
+          res.failure.statusCode === 403 ||
+          res.failure.statusCode === 429 ||
+          res.failure.statusCode >= 500
+        ) {
+          return res.forwardFailure()
+        }
+        continue
+      }
+
+      saturatedCutoffMs = minCutoffMs(
+        saturatedCutoffMs,
+        res.success.saturatedCutoffMs,
+      )
+      for (let i = 0; i < res.success.tasks.length; i += 1) {
+        const rawIssue = res.success.issues[i]
+        const task = res.success.tasks[i]
+        if (
+          rawIssue !== undefined &&
+          rawIssue.custom_fields !== undefined &&
+          !issueMatchesMemberCustomField(rawIssue, cfId, memberId)
+        ) {
+          continue
+        }
+        if (task !== undefined && !tasksMap.has(task.id)) {
+          tasksMap.set(task.id, task)
+        }
+      }
+    }
+
+    return Either.success(saturatedCutoffMs)
   }
 
   private async fetchLoggedTaskIds(memberId: string): Promise<string[]> {
@@ -183,51 +674,6 @@ export class RedmineTaskProvider implements ITaskProvider {
     return taskIds
   }
 
-  private async fetchAssignedTasks(
-    memberId: string,
-    checkpoint: { updatedAt: Date; id: string },
-    batch: number,
-  ): Promise<Either<AppError, TaskDTO[]>> {
-    const params: Record<string, string> = {
-      status_id: '*',
-      sort: 'updated_on:asc,id:asc',
-      limit: batch > 0 ? String(Math.min(batch, 100)) : '100',
-    }
-
-    if (memberId) params.assigned_to_id = memberId
-
-    const checkpointDate = checkpoint.updatedAt
-    const hasValidCheckpoint =
-      checkpointDate &&
-      !isNaN(checkpointDate.getTime()) &&
-      checkpointDate.getTime() > 0
-
-    if (hasValidCheckpoint) {
-      params.updated_on = `>=${checkpointDate.toISOString().split('.')[0]}Z`
-    }
-
-    const issuesResult = await this.client.listIssues(params)
-    if (issuesResult.isFailure()) return issuesResult.forwardFailure()
-
-    const rawIssues = issuesResult.success.issues
-    const mappedTasks: TaskDTO[] = []
-
-    for (const issue of rawIssues) {
-      const task = this.mapIssueToTaskDTO(issue)
-      if (hasValidCheckpoint) {
-        const issueTime = task.updatedAt.getTime()
-        const checkTime = checkpointDate.getTime()
-        if (issueTime < checkTime) continue
-        if (issueTime === checkTime && Number(task.id) <= Number(checkpoint.id))
-          continue
-      }
-      mappedTasks.push(task)
-      if (mappedTasks.length >= batch) break
-    }
-
-    return Either.success(mappedTasks)
-  }
-
   private async pullViaAtom(
     memberId: string,
     checkpoint: { updatedAt: Date; id: string },
@@ -248,6 +694,7 @@ export class RedmineTaskProvider implements ITaskProvider {
     }
 
     const tasksMap = new Map<string, TaskDTO>()
+    const seenIssues: RedmineIssueAPI[] = []
     const atomStubIds = new Set<string>()
 
     const assignedRes = await this.fetchAssignedTasks(
@@ -255,16 +702,39 @@ export class RedmineTaskProvider implements ITaskProvider {
       checkpoint,
       batch,
     )
+    if (assignedRes.isFailure() && assignedRes.failure.statusCode !== 404) {
+      return assignedRes.forwardFailure()
+    }
+
+    let saturatedCutoffMs: number | undefined
     if (assignedRes.isSuccess()) {
-      for (const task of assignedRes.success) {
+      saturatedCutoffMs = minCutoffMs(
+        saturatedCutoffMs,
+        assignedRes.success.saturatedCutoffMs,
+      )
+      seenIssues.push(...assignedRes.success.issues)
+      for (const task of assignedRes.success.tasks) {
         tasksMap.set(task.id, task)
       }
     }
+
+    const supplementaryRes = await this.fetchSupplementaryUserTasks(
+      memberId,
+      checkpoint,
+      batch,
+      tasksMap,
+      seenIssues,
+    )
+    if (supplementaryRes.isFailure()) return supplementaryRes.forwardFailure()
+    saturatedCutoffMs = minCutoffMs(saturatedCutoffMs, supplementaryRes.success)
 
     const atomRes = await this.client.getActivityAtom({
       show_issues: '1',
       show_time_entries: '1',
     })
+    if (assignedRes.isFailure() && atomRes.isFailure()) {
+      return assignedRes.forwardFailure()
+    }
 
     if (atomRes.isSuccess()) {
       const rawXml = String(atomRes.success).trim()
@@ -315,9 +785,7 @@ export class RedmineTaskProvider implements ITaskProvider {
       }
     }
 
-    const candidateTasks = Array.from(tasksMap.values()).sort(
-      (a: TaskDTO, b: TaskDTO) => a.updatedAt.getTime() - b.updatedAt.getTime(),
-    )
+    const candidateTasks = finalizePullBatch(tasksMap, batch, saturatedCutoffMs)
 
     return Either.success(candidateTasks)
   }
@@ -359,9 +827,21 @@ export class RedmineTaskProvider implements ITaskProvider {
     if (assignedRes.isFailure()) return assignedRes.forwardFailure()
 
     const tasksMap = new Map<string, TaskDTO>()
-    for (const task of assignedRes.success) {
+    const seenIssues: RedmineIssueAPI[] = [...assignedRes.success.issues]
+    let saturatedCutoffMs = assignedRes.success.saturatedCutoffMs
+    for (const task of assignedRes.success.tasks) {
       tasksMap.set(task.id, task)
     }
+
+    const supplementaryRes = await this.fetchSupplementaryUserTasks(
+      memberId,
+      checkpoint,
+      batch,
+      tasksMap,
+      seenIssues,
+    )
+    if (supplementaryRes.isFailure()) return supplementaryRes.forwardFailure()
+    saturatedCutoffMs = minCutoffMs(saturatedCutoffMs, supplementaryRes.success)
 
     const checkpointDate = checkpoint.updatedAt
     const hasValidCheckpoint =
@@ -383,9 +863,7 @@ export class RedmineTaskProvider implements ITaskProvider {
       }
     }
 
-    const candidateTasks = Array.from(tasksMap.values()).sort(
-      (a: TaskDTO, b: TaskDTO) => a.updatedAt.getTime() - b.updatedAt.getTime(),
-    )
+    const candidateTasks = finalizePullBatch(tasksMap, batch, saturatedCutoffMs)
 
     return Either.success(candidateTasks)
   }

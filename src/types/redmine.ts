@@ -273,3 +273,15 @@ export type RedmineQueriesResponse = {
   offset?: number
   limit?: number
 }
+
+export type RedmineCustomFieldDefinitionAPI = {
+  id: number
+  name: string
+  customized_type: string
+  field_format: string
+  is_filter?: boolean
+}
+
+export type RedmineCustomFieldsResponse = {
+  custom_fields: RedmineCustomFieldDefinitionAPI[]
+}

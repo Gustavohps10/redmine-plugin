@@ -102,7 +102,8 @@ describe.each(instances)(
     }, 15000)
 
     it('tarefas: sincronização repetida sem novidades não repete usuário nem enriquecimento', async () => {
-      const provider = new RedmineTaskProvider(createClient())
+      const client = createClient()
+      const provider = new RedmineTaskProvider(client)
       const checkpoint = {
         updatedAt: new Date(Date.now() - 60 * 24 * 3600 * 1000),
         id: '',
@@ -126,10 +127,15 @@ describe.each(instances)(
       if (second.isFailure()) return
       expect(second.success).toEqual([])
       expect(count('/users/1.json')).toBe(1)
+      expect(count('/custom_fields.json')).toBe(1)
       expect(count('/activity.atom')).toBe(
         (afterFirst['/activity.atom'] ?? 0) + 1,
       )
-      expect(count('/issues.json') - (afterFirst['/issues.json'] ?? 0)).toBe(1)
+      const secondIssuesHits =
+        count('/issues.json') - (afterFirst['/issues.json'] ?? 0)
+      expect(secondIssuesHits).toBe(
+        3 + client.getParticipationCustomFieldIds().length,
+      )
     })
 
     it('tarefas: duas janelas simultâneas compartilham as chamadas', async () => {

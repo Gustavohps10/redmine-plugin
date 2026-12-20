@@ -74,6 +74,7 @@ describe('E2E do conector: HTTP real e paginação Redmine', () => {
     client = new RedmineClient(new AxiosHttpClient(), {
       apiUrl: 'http://127.0.0.1:' + address.port,
       apiKey: 'local-test-only',
+      pageSpacingMs: 15,
     })
     provider = new RedmineTimeEntryProvider(client)
   })

@@ -81,6 +81,7 @@ export default class RedmineAddon implements IAddon {
             apiKey,
             atomKey,
             version,
+            pageSpacingMs: RedmineClient.PRODUCTION_PAGE_SPACING_MS,
           })
           const providers = getProvidersForVersion(client, version)
           return providers.auth.authenticate({

@@ -4,6 +4,8 @@ import type {
   RedmineActivitiesResponse,
   RedmineActivityAPI,
   RedmineCustomField,
+  RedmineCustomFieldDefinitionAPI,
+  RedmineCustomFieldsResponse,
   RedmineGroupAPI,
   RedmineGroupsResponse,
   RedmineIdName,
@@ -493,5 +495,28 @@ export function isRedmineQueriesResponse(
   return (
     Array.isArray(value.queries) &&
     value.queries.every((item) => isRedmineQueryAPI(item))
+  )
+}
+
+export function isRedmineCustomFieldDefinitionAPI(
+  value: JsonValue | undefined,
+): value is RedmineCustomFieldDefinitionAPI {
+  if (!isObject(value)) return false
+  return (
+    typeof value.id === 'number' &&
+    Number.isFinite(value.id) &&
+    typeof value.name === 'string' &&
+    typeof value.customized_type === 'string' &&
+    typeof value.field_format === 'string'
+  )
+}
+
+export function isRedmineCustomFieldsResponse(
+  value: JsonValue | undefined,
+): value is RedmineCustomFieldsResponse {
+  if (!isObject(value)) return false
+  return (
+    Array.isArray(value.custom_fields) &&
+    value.custom_fields.every((item) => isRedmineCustomFieldDefinitionAPI(item))
   )
 }

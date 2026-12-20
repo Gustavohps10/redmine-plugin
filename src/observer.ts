@@ -50,7 +50,10 @@ function getOrCreateObserverClient(
     return cached.client
   }
 
-  const client = new RedmineClient(http, config)
+  const client = new RedmineClient(http, {
+    ...config,
+    pageSpacingMs: RedmineClient.PRODUCTION_PAGE_SPACING_MS,
+  })
   observerClients.set(connectionId, { signature, http, client })
   return client
 }

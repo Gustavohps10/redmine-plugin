@@ -135,11 +135,13 @@ describe('RedmineTaskProvider - Massive & Resilience Suite', () => {
       expect(result.success.length).toBe(0)
     }
 
-    // Contagem estrita de requests: EXATAMENTE 1 chamada HTTP, NENHUMA chamada a time_entries.json
+    // Contagem estrita de requests: apenas chamadas incrementais em issues.json (assigned/updated_by/watcher), NENHUMA chamada a time_entries.json
     const history = httpClient.getRequestHistory()
-    expect(history.length).toBe(1)
-    expect(history[0].url).toContain('issues.json')
-    expect(history[0].url).not.toContain('time_entries.json')
+    expect(history.length).toBe(3)
+    for (const item of history) {
+      expect(item.url).toContain('issues.json')
+      expect(item.url).not.toContain('time_entries.json')
+    }
   })
 
   it('deve ser resiliente caso a listagem de time_entries falhe com erro de rede ou 500 no pull inicial', async () => {

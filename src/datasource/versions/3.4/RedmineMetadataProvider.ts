@@ -7,6 +7,7 @@ import {
   MetadataItem,
 } from '@rastrokit/sdk'
 
+import { InFlightRequests } from '../../../client/InFlightRequests'
 import { RedmineClient } from '../../../client/RedmineClient'
 import {
   RedmineActivityAPI,
@@ -97,6 +98,9 @@ const METADATA_CACHE_TTL_MS = 5 * 60 * 1000
 export class RedmineMetadataProvider implements IMetadataProvider {
   private cachedMetadata: { expiresAt: number; metadata: MetadataDTO } | null =
     null
+  private readonly inFlightMetadata = new InFlightRequests<
+    Either<AppError, MetadataDTO>
+  >()
 
   constructor(private readonly client: RedmineClient) {}
 
@@ -109,15 +113,21 @@ export class RedmineMetadataProvider implements IMetadataProvider {
     if (cached && cached.expiresAt > Date.now())
       return Either.success(cached.metadata)
 
-    const result = await this.fetchMetadata()
-    if (result.isFailure()) return result
+    return this.inFlightMetadata.run('metadata', async () => {
+      const recheck = this.cachedMetadata
+      if (recheck && recheck.expiresAt > Date.now())
+        return Either.success(recheck.metadata)
 
-    this.cachedMetadata = {
-      expiresAt: Date.now() + METADATA_CACHE_TTL_MS,
-      metadata: result.success,
-    }
+      const result = await this.fetchMetadata()
+      if (result.isFailure()) return result
 
-    return result
+      this.cachedMetadata = {
+        expiresAt: Date.now() + METADATA_CACHE_TTL_MS,
+        metadata: result.success,
+      }
+
+      return result
+    })
   }
 
   private async fetchMetadata(): Promise<Either<AppError, MetadataDTO>> {

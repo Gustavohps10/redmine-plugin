@@ -13,6 +13,7 @@ import {
   UpdatedTimeEntryResult,
 } from '@rastrokit/sdk'
 
+import { InFlightRequests } from '../../../client/InFlightRequests'
 import { RedmineClient } from '../../../client/RedmineClient'
 import {
   RedmineCreateTimeEntryPayload,
@@ -53,14 +54,73 @@ function addCorrelationMarker(
 
 export class RedmineTimeEntryProvider implements ITimeEntryProvider {
   private static readonly CORRELATION_CACHE_TTL_MS = 30_000
+  private static readonly ROLLING_PULL_WINDOW_DAYS = 14
   public readonly timeEntryCreateIdempotency: TimeEntryCreateIdempotency =
     'reconcilable'
   private readonly correlationSnapshotCache = new Map<
     string,
     { expiresAt: number; entries: TimeEntryDTO[] }
   >()
+  private readonly inFlightPullSnapshots = new InFlightRequests<
+    Either<AppError, TimeEntryDTO[]>
+  >()
 
   constructor(private readonly client: RedmineClient) {}
+
+  private parseActiveCursor(cursor: string | undefined): boolean {
+    if (!cursor) return false
+
+    const match = /^te-snapshot-v1:([a-f0-9]{64}):(\d+):(\d+)$/.exec(cursor)
+    if (!match) return false
+
+    const offset = Number(match[2])
+    const total = Number(match[3])
+    if (
+      !Number.isSafeInteger(offset) ||
+      !Number.isSafeInteger(total) ||
+      offset >= total
+    ) {
+      return false
+    }
+
+    return true
+  }
+
+  private resolvePullFromDate(
+    toDate: Date,
+    checkpoint: TimeEntryPullCheckpointDTO,
+  ): Date {
+    const maxLookback = new Date(toDate)
+    maxLookback.setMonth(toDate.getMonth() - 2)
+
+    const checkpointMs = checkpoint.updatedAt.getTime()
+    if (!Number.isFinite(checkpointMs) || checkpointMs <= 0) {
+      return maxLookback
+    }
+
+    const rollingFrom = new Date(toDate)
+    rollingFrom.setDate(
+      toDate.getDate() - RedmineTimeEntryProvider.ROLLING_PULL_WINDOW_DAYS,
+    )
+
+    const checkpointMargin = new Date(checkpointMs)
+    checkpointMargin.setDate(checkpointMargin.getDate() - 2)
+
+    let target = rollingFrom
+    if (checkpointMargin.getTime() < rollingFrom.getTime()) {
+      target = checkpointMargin
+    }
+
+    if (target.getTime() < maxLookback.getTime()) {
+      return maxLookback
+    }
+
+    if (target.getTime() > toDate.getTime()) {
+      return rollingFrom
+    }
+
+    return target
+  }
 
   public async pull(
     memberId: string,
@@ -71,16 +131,28 @@ export class RedmineTimeEntryProvider implements ITimeEntryProvider {
       return Either.failure(
         AppError.ValidationError('TIME_ENTRY_BATCH_INVALID'),
       )
+
     const toDate = new Date()
-    const fromDate = new Date(toDate)
-    fromDate.setMonth(toDate.getMonth() - 2)
+    let fromDate = this.resolvePullFromDate(toDate, checkpoint)
+
+    if (this.parseActiveCursor(checkpoint.cursor)) {
+      const fallbackLookback = new Date(toDate)
+      fallbackLookback.setMonth(toDate.getMonth() - 2)
+      fromDate = fallbackLookback
+    }
+
     const params: Record<string, string> = {
       from: formatLocalDateYMD(fromDate),
       to: formatLocalDateYMD(toDate),
     }
     if (memberId) params.user_id = memberId
-    const result = await this.readCompleteSnapshot(params)
+
+    const snapshotKey = `${memberId}|${params.from}|${params.to}`
+    const result = await this.inFlightPullSnapshots.run(snapshotKey, () =>
+      this.readCompleteSnapshot(params),
+    )
     if (result.isFailure()) return result.forwardFailure()
+
     return createTimeEntrySnapshotPage(
       result.success,
       checkpoint,

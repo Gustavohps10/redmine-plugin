@@ -19,6 +19,7 @@ describe.each([
           apiKey: 'testapikeyredmine1234567890abcdef',
           atomKey: 'testatomkeyredmine1234567890abcdef',
           version,
+          pageSpacingMs: 15,
         },
       ),
     )

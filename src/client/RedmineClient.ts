@@ -8,6 +8,7 @@ import {
 import {
   RedmineActivitiesResponse,
   RedmineCreateTimeEntryPayload,
+  RedmineCustomFieldsResponse,
   RedmineGroupsResponse,
   RedmineIssueCategoriesResponse,
   RedmineIssueRelationsResponse,
@@ -29,6 +30,7 @@ import {
 import { InFlightRequests } from './InFlightRequests'
 import {
   isRedmineActivitiesResponse,
+  isRedmineCustomFieldsResponse,
   isRedmineGroupsResponse,
   isRedmineIssueCategoriesResponse,
   isRedmineIssueRelationsResponse,
@@ -53,25 +55,83 @@ export interface RedmineClientConfig {
   apiKey: string
   atomKey?: string
   version?: string
+  participationCustomFieldIds?: readonly string[]
+  syncParticipatedIssues?: boolean
+  pageSpacingMs?: number
+  sleepFn?: (ms: number) => Promise<void>
+}
+
+interface OriginRateLimitState {
+  blockedUntilMs: number
+  consecutiveForbiddenCount: number
+  lastForbiddenAtMs: number
+  lastOriginRequestAtMs: number
+}
+
+interface UserCustomFieldDiscoveryCache {
+  expiresAtMs: number
+  adminChecked: boolean
+  adminAvailable: boolean
+  nonAdminSampleProbed: boolean
+  nonAdminSampleTotalCount: number
+  discoveredIds: Set<string>
+  rejectedIds: Set<string>
+}
+
+function normalizeCustomFieldIdList(
+  rawIds: readonly (string | number)[],
+): string[] {
+  const normalized: string[] = []
+  const seen = new Set<string>()
+
+  for (const item of rawIds) {
+    const cleaned = String(item)
+      .trim()
+      .replace(/^custom_field_/, '')
+      .replace(/^cf_/, '')
+
+    if (!/^\d+$/.test(cleaned) || seen.has(cleaned)) continue
+    seen.add(cleaned)
+    normalized.push(cleaned)
+  }
+
+  return normalized
 }
 
 export class RedmineClient {
+  public static readonly PRODUCTION_PAGE_SPACING_MS = 650
   private static readonly USER_CACHE_TTL_MS = 15 * 60_000
+  private static readonly USER_CF_DISCOVERY_TTL_MS = 6 * 60 * 60_000
   private static readonly DEFAULT_COOLDOWN_MS = 60_000
   private static readonly CONSECUTIVE_403_WINDOW_MS = 10_000
+  private static readonly DEFAULT_PAGE_SPACING_MS = 15
+  private static readonly originRateLimits = new Map<
+    string,
+    OriginRateLimitState
+  >()
+  private static readonly originQueues = new Map<string, Promise<void>>()
+  private static readonly userCfDiscoveryCache = new Map<
+    string,
+    UserCustomFieldDiscoveryCache
+  >()
 
   private readonly apiUrl: string
   private readonly apiKey: string
   private readonly atomKey: string
   private readonly version: string
+  private readonly participationCustomFieldIds: readonly string[] = []
+  private readonly syncParticipatedIssues: boolean
+  private readonly pageSpacingMs: number
+  private readonly sleepFn: (ms: number) => Promise<void>
   private readonly httpClient: IHttpClient
   private cachedCurrentUser: {
     expiresAt: number
     value: RedmineUserResponse
   } | null = null
-  private blockedUntilMs = 0
-  private consecutiveForbiddenCount = 0
-  private lastForbiddenAtMs = 0
+  private readonly cachedUsers = new Map<
+    string,
+    { expiresAt: number; value: RedmineUserResponse }
+  >()
   private readonly inFlightUsers = new InFlightRequests<
     Either<AppError, RedmineUserResponse>
   >()
@@ -81,7 +141,6 @@ export class RedmineClient {
   private readonly inFlightAtom = new InFlightRequests<
     Either<AppError, string>
   >()
-  private static readonly timeEntriesQueues = new Map<string, Promise<void>>()
 
   private readonly inFlightTimeEntries = new InFlightRequests<
     Either<AppError, RedmineTimeEntriesResponse>
@@ -98,6 +157,9 @@ export class RedmineClient {
   >()
   private readonly inFlightTrackers = new InFlightRequests<
     Either<AppError, RedmineTrackersResponse>
+  >()
+  private readonly inFlightCustomFields = new InFlightRequests<
+    Either<AppError, RedmineCustomFieldsResponse>
   >()
 
   constructor(httpClient: IHttpClient, config: RedmineClientConfig) {
@@ -128,6 +190,31 @@ export class RedmineClient {
       version = config.version.trim()
     }
     this.version = version
+
+    if (config.participationCustomFieldIds) {
+      this.participationCustomFieldIds = normalizeCustomFieldIdList(
+        config.participationCustomFieldIds,
+      )
+    }
+
+    this.syncParticipatedIssues = config.syncParticipatedIssues !== false
+
+    let resolvedSpacing = RedmineClient.DEFAULT_PAGE_SPACING_MS
+    if (
+      config.pageSpacingMs !== undefined &&
+      Number.isFinite(config.pageSpacingMs) &&
+      config.pageSpacingMs >= 0
+    ) {
+      resolvedSpacing = config.pageSpacingMs
+    }
+    this.pageSpacingMs = resolvedSpacing
+
+    this.sleepFn = config.sleepFn
+      ? config.sleepFn
+      : (ms: number) =>
+          new Promise<void>((resolve) => {
+            setTimeout(resolve, ms)
+          })
 
     const headers: Record<string, string> = {
       Accept: 'application/json',
@@ -168,11 +255,13 @@ export class RedmineClient {
     if (context.config && typeof context.config.redmineVersion === 'string') {
       version = context.config.redmineVersion
     }
+
     return new RedmineClient(context.httpClient, {
       apiUrl,
       apiKey,
       atomKey,
       version,
+      pageSpacingMs: RedmineClient.PRODUCTION_PAGE_SPACING_MS,
     })
   }
 
@@ -186,6 +275,131 @@ export class RedmineClient {
 
   public getVersion(): string {
     return this.version
+  }
+
+  public getParticipationCustomFieldIds(): readonly string[] {
+    const cache = this.getUserCfDiscoveryCache()
+    const merged: string[] = []
+    const seen = new Set<string>()
+
+    for (const id of this.participationCustomFieldIds) {
+      if (cache.rejectedIds.has(id) || seen.has(id)) continue
+      seen.add(id)
+      merged.push(id)
+    }
+
+    for (const id of cache.discoveredIds) {
+      if (cache.rejectedIds.has(id) || seen.has(id)) continue
+      seen.add(id)
+      merged.push(id)
+    }
+
+    return merged
+  }
+
+  public getSyncParticipatedIssues(): boolean {
+    return this.syncParticipatedIssues
+  }
+
+  public isAdminCustomFieldsChecked(): boolean {
+    return this.getUserCfDiscoveryCache().adminChecked
+  }
+
+  public isAdminCustomFieldsAvailable(): boolean {
+    return this.getUserCfDiscoveryCache().adminAvailable
+  }
+
+  public isNonAdminSampleProbed(): boolean {
+    return this.getUserCfDiscoveryCache().nonAdminSampleProbed
+  }
+
+  public getNonAdminSampleTotalCount(): number {
+    return this.getUserCfDiscoveryCache().nonAdminSampleTotalCount
+  }
+
+  public markNonAdminSampleProbed(totalCount = 0): void {
+    const cache = this.getUserCfDiscoveryCache()
+    cache.nonAdminSampleProbed = true
+    cache.nonAdminSampleTotalCount = Math.max(
+      cache.nonAdminSampleTotalCount,
+      totalCount,
+    )
+  }
+
+  public markAdminCustomFieldsResolved(userCfIds: readonly string[]): void {
+    const cache = this.getUserCfDiscoveryCache()
+    cache.adminChecked = true
+    cache.adminAvailable = true
+
+    for (const id of normalizeCustomFieldIdList(userCfIds)) {
+      cache.rejectedIds.delete(id)
+      cache.discoveredIds.add(id)
+    }
+  }
+
+  public markAdminCustomFieldsUnavailable(): void {
+    const cache = this.getUserCfDiscoveryCache()
+    cache.adminChecked = true
+    cache.adminAvailable = false
+  }
+
+  public markDiscoveredParticipationCustomField(cfId: string): void {
+    const cache = this.getUserCfDiscoveryCache()
+    for (const normalized of normalizeCustomFieldIdList([cfId])) {
+      if (cache.rejectedIds.has(normalized)) continue
+      cache.discoveredIds.add(normalized)
+    }
+  }
+
+  public markRejectedParticipationCustomField(cfId: string): void {
+    const cache = this.getUserCfDiscoveryCache()
+    for (const normalized of normalizeCustomFieldIdList([cfId])) {
+      cache.discoveredIds.delete(normalized)
+      cache.rejectedIds.add(normalized)
+    }
+  }
+
+  public isRejectedParticipationCustomField(cfId: string): boolean {
+    return this.getUserCfDiscoveryCache().rejectedIds.has(cfId)
+  }
+
+  private getUserCfDiscoveryCache(): UserCustomFieldDiscoveryCache {
+    const key = `${this.apiUrl}::${this.apiKey}`
+    const existing = RedmineClient.userCfDiscoveryCache.get(key)
+    const now = Date.now()
+
+    if (existing !== undefined && now < existing.expiresAtMs) {
+      return existing
+    }
+
+    const created: UserCustomFieldDiscoveryCache = {
+      expiresAtMs: now + RedmineClient.USER_CF_DISCOVERY_TTL_MS,
+      adminChecked: false,
+      adminAvailable: false,
+      nonAdminSampleProbed: false,
+      nonAdminSampleTotalCount: 0,
+      discoveredIds: new Set<string>(),
+      rejectedIds: new Set<string>(),
+    }
+    RedmineClient.userCfDiscoveryCache.set(key, created)
+    return created
+  }
+
+  public async waitForPageSpacing(minSpacingMs?: number): Promise<void> {
+    const targetSpacingMs =
+      minSpacingMs !== undefined && minSpacingMs > this.pageSpacingMs
+        ? minSpacingMs
+        : this.pageSpacingMs
+    if (targetSpacingMs <= 0) return
+
+    const state = this.getOriginRateLimitState()
+    if (state.lastOriginRequestAtMs <= 0) return
+
+    const elapsed = Date.now() - state.lastOriginRequestAtMs
+    const remaining = targetSpacingMs - elapsed
+    if (remaining <= 0) return
+
+    await this.sleepFn(remaining)
   }
 
   private isHtmlLoginResponse(raw: string): boolean {
@@ -233,34 +447,92 @@ export class RedmineClient {
     })
   }
 
-  private checkCooldown(): Either<AppError, void> {
-    const now = Date.now()
-    if (now >= this.blockedUntilMs) return Either.success(undefined)
+  private getOriginRateLimitState(): OriginRateLimitState {
+    const key = this.apiUrl
+    const existing = RedmineClient.originRateLimits.get(key)
+    if (existing !== undefined) return existing
 
-    return Either.failure(this.buildCooldownError(this.blockedUntilMs - now))
+    const created: OriginRateLimitState = {
+      blockedUntilMs: 0,
+      consecutiveForbiddenCount: 0,
+      lastForbiddenAtMs: 0,
+      lastOriginRequestAtMs: 0,
+    }
+    RedmineClient.originRateLimits.set(key, created)
+    return created
+  }
+
+  private checkCooldown(): Either<AppError, void> {
+    const state = this.getOriginRateLimitState()
+    const now = Date.now()
+    if (now >= state.blockedUntilMs) return Either.success(undefined)
+
+    return Either.failure(this.buildCooldownError(state.blockedUntilMs - now))
+  }
+
+  private async enqueueOriginRequest<T>(
+    operation: () => Promise<Either<AppError, T>>,
+    minSpacingMs?: number,
+  ): Promise<Either<AppError, T>> {
+    const queueKey = this.apiUrl
+    let previous = RedmineClient.originQueues.get(queueKey)
+    if (previous === undefined) {
+      previous = Promise.resolve()
+    }
+    let release!: () => void
+    const next = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    RedmineClient.originQueues.set(queueKey, next)
+
+    await previous
+    try {
+      const cooldown = this.checkCooldown()
+      if (cooldown.isFailure()) return cooldown.forwardFailure()
+
+      await this.waitForPageSpacing(minSpacingMs)
+      const state = this.getOriginRateLimitState()
+      state.lastOriginRequestAtMs = Date.now()
+      const res = await operation()
+      state.lastOriginRequestAtMs = Date.now()
+      return res
+    } finally {
+      release()
+    }
   }
 
   private async executeRequest<T>(
     operation: () => Promise<Either<AppError, T>>,
+    options?: { ignoreForbiddenCooldown?: boolean; minSpacingMs?: number },
   ): Promise<Either<AppError, T>> {
     const cooldown = this.checkCooldown()
     if (cooldown.isFailure()) return cooldown.forwardFailure()
 
-    const result = await operation()
+    const state = this.getOriginRateLimitState()
+    const result = await this.enqueueOriginRequest(
+      operation,
+      options?.minSpacingMs,
+    )
+
     if (result.isSuccess()) {
-      this.consecutiveForbiddenCount = 0
-      this.lastForbiddenAtMs = 0
-      this.blockedUntilMs = 0
+      state.consecutiveForbiddenCount = 0
+      state.lastForbiddenAtMs = 0
+      state.blockedUntilMs = 0
       return result
     }
 
     const status = result.failure.statusCode
+
     if (status === 429) {
-      this.blockedUntilMs = Date.now() + this.parseRetryAfterMs(result.failure)
+      state.blockedUntilMs = Date.now() + this.parseRetryAfterMs(result.failure)
       return result
     }
 
-    if (status === 403) {
+    if (status === 403 && !options?.ignoreForbiddenCooldown) {
+      console.warn('[RedmineClient] request forbidden (403):', {
+        apiUrl: this.apiUrl,
+        messageKey: result.failure.messageKey,
+      })
       const now = Date.now()
       const hasRetryAfter =
         Array.isArray(result.failure.details?.retryAfter) &&
@@ -268,19 +540,19 @@ export class RedmineClient {
 
       if (hasRetryAfter) {
         const cooldownMs = this.parseRetryAfterMs(result.failure)
-        this.blockedUntilMs = now + cooldownMs
+        state.blockedUntilMs = now + cooldownMs
         return Either.failure(this.buildCooldownError(cooldownMs))
       }
 
       const withinWindow =
-        now - this.lastForbiddenAtMs <= RedmineClient.CONSECUTIVE_403_WINDOW_MS
-      this.consecutiveForbiddenCount = withinWindow
-        ? this.consecutiveForbiddenCount + 1
+        now - state.lastForbiddenAtMs <= RedmineClient.CONSECUTIVE_403_WINDOW_MS
+      state.consecutiveForbiddenCount = withinWindow
+        ? state.consecutiveForbiddenCount + 1
         : 1
-      this.lastForbiddenAtMs = now
+      state.lastForbiddenAtMs = now
 
-      if (this.consecutiveForbiddenCount >= 2) {
-        this.blockedUntilMs = now + RedmineClient.DEFAULT_COOLDOWN_MS
+      if (state.consecutiveForbiddenCount >= 2) {
+        state.blockedUntilMs = now + RedmineClient.DEFAULT_COOLDOWN_MS
         return Either.failure(
           this.buildCooldownError(RedmineClient.DEFAULT_COOLDOWN_MS),
         )
@@ -326,25 +598,49 @@ export class RedmineClient {
   ): Promise<Either<AppError, RedmineUserResponse>> {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
-    return this.inFlightUsers.run(`/users/${id}.json`, () =>
-      this.httpClient.get<RedmineUserResponse>(`/users/${id}.json`, {
-        responseValidator: isRedmineUserResponse,
-      }),
+
+    const cached = this.cachedUsers.get(id)
+    if (cached !== undefined && Date.now() < cached.expiresAt) {
+      return Either.success(cached.value)
+    }
+
+    const result = await this.inFlightUsers.run(`/users/${id}.json`, () =>
+      this.executeRequest(() =>
+        this.httpClient.get<RedmineUserResponse>(`/users/${id}.json`, {
+          responseValidator: isRedmineUserResponse,
+        }),
+      ),
     )
+
+    if (result.isSuccess()) {
+      this.cachedUsers.set(id, {
+        expiresAt: Date.now() + RedmineClient.USER_CACHE_TTL_MS,
+        value: result.success,
+      })
+    }
+
+    return result
   }
 
   public async listIssues(
     params: Record<string, string>,
+    options?: { ignoreForbiddenCooldown?: boolean; minSpacingMs?: number },
   ): Promise<Either<AppError, RedmineIssuesResponse>> {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
-    return this.inFlightIssues.run(
-      InFlightRequests.keyFor('/issues.json', params),
-      () =>
-        this.httpClient.get<RedmineIssuesResponse>('/issues.json', {
-          responseValidator: isRedmineIssuesResponse,
-          params,
-        }),
+    const flightKey = options?.ignoreForbiddenCooldown
+      ? `${InFlightRequests.keyFor('/issues.json', params)}::no403`
+      : InFlightRequests.keyFor('/issues.json', params)
+
+    return this.inFlightIssues.run(flightKey, () =>
+      this.executeRequest(
+        () =>
+          this.httpClient.get<RedmineIssuesResponse>('/issues.json', {
+            responseValidator: isRedmineIssuesResponse,
+            params,
+          }),
+        options,
+      ),
     )
   }
 
@@ -354,10 +650,12 @@ export class RedmineClient {
   ): Promise<Either<AppError, RedmineIssueResponse>> {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
-    return this.httpClient.get<RedmineIssueResponse>(`/issues/${id}.json`, {
-      responseValidator: isRedmineIssueResponse,
-      params,
-    })
+    return this.executeRequest(() =>
+      this.httpClient.get<RedmineIssueResponse>(`/issues/${id}.json`, {
+        responseValidator: isRedmineIssueResponse,
+        params,
+      }),
+    )
   }
 
   public async getActivityAtom(
@@ -481,37 +779,21 @@ export class RedmineClient {
   private async enqueueTimeEntriesRequest(
     params: Record<string, string>,
   ): Promise<Either<AppError, RedmineTimeEntriesResponse>> {
-    const queueKey = this.apiUrl
-    let previous = RedmineClient.timeEntriesQueues.get(queueKey)
-    if (previous === undefined) {
-      previous = Promise.resolve()
+    const result = await this.executeRequest(() =>
+      this.httpClient.get<RedmineTimeEntriesResponse>('/time_entries.json', {
+        responseValidator: isRedmineTimeEntriesResponse,
+        params,
+      }),
+    )
+    if (result.isFailure()) {
+      console.warn('[RedmineClient] listTimeEntries failed:', {
+        statusCode: result.failure.statusCode,
+        messageKey: result.failure.messageKey,
+        params,
+      })
     }
-    let release!: () => void
-    const next = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    RedmineClient.timeEntriesQueues.set(queueKey, next)
 
-    await previous
-    try {
-      const result = await this.executeRequest(() =>
-        this.httpClient.get<RedmineTimeEntriesResponse>('/time_entries.json', {
-          responseValidator: isRedmineTimeEntriesResponse,
-          params,
-        }),
-      )
-      if (result.isFailure()) {
-        console.warn('[RedmineClient] listTimeEntries failed:', {
-          statusCode: result.failure.statusCode,
-          messageKey: result.failure.messageKey,
-          params,
-        })
-      }
-
-      return result
-    } finally {
-      release()
-    }
+    return result
   }
 
   public async getTimeEntryById(
@@ -519,9 +801,11 @@ export class RedmineClient {
   ): Promise<Either<AppError, RedmineTimeEntryResponse>> {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
-    return this.httpClient.get<RedmineTimeEntryResponse>(
-      `/time_entries/${id}.json`,
-      { responseValidator: isRedmineTimeEntryResponse },
+    return this.executeRequest(() =>
+      this.httpClient.get<RedmineTimeEntryResponse>(
+        `/time_entries/${id}.json`,
+        { responseValidator: isRedmineTimeEntryResponse },
+      ),
     )
   }
 
@@ -576,9 +860,11 @@ export class RedmineClient {
     return this.inFlightActivities.run(
       '/enumerations/time_entry_activities.json',
       () =>
-        this.httpClient.get<RedmineActivitiesResponse>(
-          '/enumerations/time_entry_activities.json',
-          { responseValidator: isRedmineActivitiesResponse },
+        this.executeRequest(() =>
+          this.httpClient.get<RedmineActivitiesResponse>(
+            '/enumerations/time_entry_activities.json',
+            { responseValidator: isRedmineActivitiesResponse },
+          ),
         ),
     )
   }
@@ -589,9 +875,11 @@ export class RedmineClient {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
     return this.inFlightStatuses.run('/issue_statuses.json', () =>
-      this.httpClient.get<RedmineStatusesResponse>('/issue_statuses.json', {
-        responseValidator: isRedmineStatusesResponse,
-      }),
+      this.executeRequest(() =>
+        this.httpClient.get<RedmineStatusesResponse>('/issue_statuses.json', {
+          responseValidator: isRedmineStatusesResponse,
+        }),
+      ),
     )
   }
 
@@ -603,9 +891,11 @@ export class RedmineClient {
     return this.inFlightPriorities.run(
       '/enumerations/issue_priorities.json',
       () =>
-        this.httpClient.get<RedminePrioritiesResponse>(
-          '/enumerations/issue_priorities.json',
-          { responseValidator: isRedminePrioritiesResponse },
+        this.executeRequest(() =>
+          this.httpClient.get<RedminePrioritiesResponse>(
+            '/enumerations/issue_priorities.json',
+            { responseValidator: isRedminePrioritiesResponse },
+          ),
         ),
     )
   }
@@ -616,9 +906,11 @@ export class RedmineClient {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
     return this.inFlightTrackers.run('/trackers.json', () =>
-      this.httpClient.get<RedmineTrackersResponse>('/trackers.json', {
-        responseValidator: isRedmineTrackersResponse,
-      }),
+      this.executeRequest(() =>
+        this.httpClient.get<RedmineTrackersResponse>('/trackers.json', {
+          responseValidator: isRedmineTrackersResponse,
+        }),
+      ),
     )
   }
 
@@ -628,10 +920,12 @@ export class RedmineClient {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
 
-    return this.httpClient.get<RedmineProjectsResponse>('/projects.json', {
-      params,
-      responseValidator: isRedmineProjectsResponse,
-    })
+    return this.executeRequest(() =>
+      this.httpClient.get<RedmineProjectsResponse>('/projects.json', {
+        params,
+        responseValidator: isRedmineProjectsResponse,
+      }),
+    )
   }
 
   public async listUsers(
@@ -640,10 +934,12 @@ export class RedmineClient {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
 
-    return this.httpClient.get<RedmineUsersResponse>('/users.json', {
-      params,
-      responseValidator: isRedmineUsersResponse,
-    })
+    return this.executeRequest(() =>
+      this.httpClient.get<RedmineUsersResponse>('/users.json', {
+        params,
+        responseValidator: isRedmineUsersResponse,
+      }),
+    )
   }
 
   public async listVersions(
@@ -652,11 +948,13 @@ export class RedmineClient {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
 
-    return this.httpClient.get<RedmineVersionsResponse>(
-      `/projects/${projectId}/versions.json`,
-      {
-        responseValidator: isRedmineVersionsResponse,
-      },
+    return this.executeRequest(() =>
+      this.httpClient.get<RedmineVersionsResponse>(
+        `/projects/${projectId}/versions.json`,
+        {
+          responseValidator: isRedmineVersionsResponse,
+        },
+      ),
     )
   }
 
@@ -667,12 +965,14 @@ export class RedmineClient {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
 
-    return this.httpClient.get<RedmineMembershipsResponse>(
-      `/projects/${projectId}/memberships.json`,
-      {
-        params,
-        responseValidator: isRedmineMembershipsResponse,
-      },
+    return this.executeRequest(() =>
+      this.httpClient.get<RedmineMembershipsResponse>(
+        `/projects/${projectId}/memberships.json`,
+        {
+          params,
+          responseValidator: isRedmineMembershipsResponse,
+        },
+      ),
     )
   }
 
@@ -682,11 +982,13 @@ export class RedmineClient {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
 
-    return this.httpClient.get<RedmineIssueRelationsResponse>(
-      `/issues/${issueId}/relations.json`,
-      {
-        responseValidator: isRedmineIssueRelationsResponse,
-      },
+    return this.executeRequest(() =>
+      this.httpClient.get<RedmineIssueRelationsResponse>(
+        `/issues/${issueId}/relations.json`,
+        {
+          responseValidator: isRedmineIssueRelationsResponse,
+        },
+      ),
     )
   }
 
@@ -696,11 +998,13 @@ export class RedmineClient {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
 
-    return this.httpClient.get<RedmineIssueCategoriesResponse>(
-      `/projects/${projectId}/issue_categories.json`,
-      {
-        responseValidator: isRedmineIssueCategoriesResponse,
-      },
+    return this.executeRequest(() =>
+      this.httpClient.get<RedmineIssueCategoriesResponse>(
+        `/projects/${projectId}/issue_categories.json`,
+        {
+          responseValidator: isRedmineIssueCategoriesResponse,
+        },
+      ),
     )
   }
 
@@ -708,9 +1012,11 @@ export class RedmineClient {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
 
-    return this.httpClient.get<RedmineGroupsResponse>('/groups.json', {
-      responseValidator: isRedmineGroupsResponse,
-    })
+    return this.executeRequest(() =>
+      this.httpClient.get<RedmineGroupsResponse>('/groups.json', {
+        responseValidator: isRedmineGroupsResponse,
+      }),
+    )
   }
 
   public async listQueries(
@@ -719,9 +1025,31 @@ export class RedmineClient {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
 
-    return this.httpClient.get<RedmineQueriesResponse>('/queries.json', {
-      params,
-      responseValidator: isRedmineQueriesResponse,
-    })
+    return this.executeRequest(() =>
+      this.httpClient.get<RedmineQueriesResponse>('/queries.json', {
+        params,
+        responseValidator: isRedmineQueriesResponse,
+      }),
+    )
+  }
+
+  public async getCustomFields(): Promise<
+    Either<AppError, RedmineCustomFieldsResponse>
+  > {
+    const validation = this.validateConfig()
+    if (validation.isFailure()) return validation.forwardFailure()
+
+    return this.inFlightCustomFields.run('/custom_fields.json', () =>
+      this.executeRequest(
+        () =>
+          this.httpClient.get<RedmineCustomFieldsResponse>(
+            '/custom_fields.json',
+            {
+              responseValidator: isRedmineCustomFieldsResponse,
+            },
+          ),
+        { ignoreForbiddenCooldown: true },
+      ),
+    )
   }
 }
