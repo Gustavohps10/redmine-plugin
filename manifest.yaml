@@ -28,7 +28,7 @@ screenshots:
 downloadUrl: https://github.com/Gustavohps10/redmine-plugin/releases/download/v0.14.7/gustavohps10-redmine-0.14.7.tladdon
 sha256: dab4448af5c6999c9beeb7373371e6910836a9600875406879172726d25b11d1
 size: 1134500
-requiredApiVersion: '>=0.22.0'
+requiredApiVersion: '>=0.23.0'
 releaseDate: '2026-12-30'
 changelog:
   - Release 0.1.1
