@@ -1,5 +1,11 @@
 # @timelapse/redmine-plugin
 
+## 0.14.8
+
+### Patch Changes
+
+- 3cb9287: Update `@rastrokit/sdk` to `^0.23.0` and `requiredApiVersion` to `>=0.23.0`.
+
 ## 0.14.7
 
 ### Patch Changes
