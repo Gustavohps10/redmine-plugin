@@ -35,9 +35,9 @@
 
 ---
 
-## Idempotência de Apontamentos
+## Idempotência de Entradas de Tempo
 
-Apontamentos enviados pelo Rastro levam um marcador de correlação (`[mc:<UUID>]`) no campo de comentários do Redmine. O plugin usa esse marcador para localizar uma criação cuja resposta se perdeu e remove o marcador dos comentários exibidos no Rastro. O marcador pode ser visto por quem consultar o comentário diretamente no Redmine.
+Entradas de tempo enviadas pelo Rastro levam um código curto de correlação de 8 caracteres Base32 (`Implementação de login - R7K2M9W4`, ou apenas `R7K2M9W4` quando sem comentário) no campo de comentários do Redmine. O código fica visível tanto no Redmine quanto ao lado do comentário no Rastro, sem se duplicar em edições. O plugin usa esse código para localizar uma criação cuja resposta se perdeu, respeitando o limite de comentários de cada versão do Redmine (255 caracteres no Redmine 3.4 e 1024 caracteres no Redmine 5.x/6.x).
 
 O core coordena as consultas de correlação; o create do addon faz somente o POST. Falhas transitórias de consulta são repetidas pelo mecanismo de sincronização. Se uma consulta bem-sucedida não encontrar a criação tentada, ou encontrar mais de um registro, o Rastro bloqueia novos POSTs automáticos. Antes de autorizar uma nova criação, confira manualmente se o apontamento já existe no Redmine; uma nova criação autorizada ainda pode duplicar o registro se o original existir, mas não puder ser localizado.
 

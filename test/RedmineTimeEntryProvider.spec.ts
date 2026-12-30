@@ -181,7 +181,7 @@ describe('RedmineTimeEntryProvider', () => {
     )
 
     const result = await provider.create({
-      correlationId: 'local-entry-uuid',
+      correlationId: 'R7K2M9W4',
       task: { id: '101' },
       activity: { id: '9' },
       user: { id: '1' },
@@ -204,11 +204,105 @@ describe('RedmineTimeEntryProvider', () => {
         issue_id: 101,
         activity_id: 9,
         hours: 3,
-        comments: 'Implementação de feature [mc:local-entry-uuid]',
+        comments: 'Implementação de feature - R7K2M9W4',
         spent_on: expect.any(String),
         user_id: 1,
       },
     })
+  })
+
+  it('deve enviar apenas o código curto quando o comentário está vazio e não duplicar na edição', async () => {
+    const httpClient = new MockHttpClient()
+    httpClient.setRoute('POST', '/time_entries.json', 201, {
+      time_entry: {
+        id: 880,
+        project: { id: 1, name: 'Projeto Alpha' },
+        issue: { id: 101 },
+        user: { id: 1, name: 'Redmine Admin' },
+        activity: { id: 9, name: 'Desenvolvimento' },
+        hours: 1,
+        comments: 'R7K2M9W4',
+        spent_on: '2026-09-25',
+        created_on: '2026-09-25T15:00:00Z',
+        updated_on: '2026-09-25T15:00:00Z',
+      },
+    })
+    httpClient.setRoute('PUT', '/time_entries/880.json', 204, {})
+    const provider = new RedmineTimeEntryProvider(
+      new RedmineClient(httpClient, {
+        apiUrl: 'https://redmine.test',
+        apiKey: 'test-key',
+      }),
+      255,
+    )
+
+    const created = await provider.create({
+      correlationId: 'R7K2M9W4',
+      task: { id: '101' },
+      activity: { id: '9' },
+      user: { id: '1' },
+      timeSpent: 1,
+      comments: undefined,
+      startDate: new Date(2026, 8, 25, 10),
+      createdAt: new Date(2026, 8, 25, 10),
+      updatedAt: new Date(2026, 8, 25, 10),
+    })
+
+    expect(created.isSuccess()).toBe(true)
+    expect(
+      httpClient.requests.find((request) => request.method === 'POST')?.body,
+    ).toMatchObject({ time_entry: { comments: 'R7K2M9W4' } })
+
+    const updated = await provider.update({
+      id: '880',
+      correlationId: 'R7K2M9W4',
+      task: { id: '101' },
+      activity: { id: '9' },
+      user: { id: '1' },
+      timeSpent: 1,
+      comments: 'Implementação de login - R7K2M9W4',
+      startDate: new Date(2026, 8, 25, 10),
+      createdAt: new Date(2026, 8, 25, 10),
+      updatedAt: new Date(2026, 8, 25, 10),
+    })
+
+    expect(updated.isSuccess()).toBe(true)
+    expect(
+      httpClient.requests.find((request) => request.method === 'PUT')?.body,
+    ).toMatchObject({
+      time_entry: { comments: 'Implementação de login - R7K2M9W4' },
+    })
+  })
+
+  it('respeita o limite de 255 caracteres no Redmine 3.4 incluindo o sufixo curto', async () => {
+    const httpClient = new MockHttpClient()
+    const provider34 = new RedmineTimeEntryProvider(
+      new RedmineClient(httpClient, {
+        apiUrl: 'https://redmine.test',
+        apiKey: 'test-key',
+      }),
+      255,
+    )
+    const oversized = 'x'.repeat(250)
+    const result = await provider34.create({
+      correlationId: 'R7K2M9W4',
+      task: { id: '101' },
+      activity: { id: '9' },
+      user: { id: '1' },
+      timeSpent: 1,
+      comments: oversized,
+      startDate: new Date(2026, 8, 25, 10),
+      createdAt: new Date(2026, 8, 25, 10),
+      updatedAt: new Date(2026, 8, 25, 10),
+    })
+
+    expect(result.isFailure()).toBe(true)
+    if (result.isFailure()) {
+      expect(result.failure.messageKey).toBe(
+        'REDMINE_TIME_ENTRY_COMMENTS_TOO_LONG',
+      )
+    }
+    expect(httpClient.requests).toHaveLength(0)
   })
 
   it('deve devolver o apontamento existente pela correlação sem enviar outro POST', async () => {
@@ -222,7 +316,7 @@ describe('RedmineTimeEntryProvider', () => {
           user: { id: 1, name: 'Redmine Admin' },
           activity: { id: 9, name: 'Desenvolvimento' },
           hours: 3,
-          comments: 'Implementação [mc:local-entry-uuid]',
+          comments: 'Implementação - R7K2M9W4',
           spent_on: '2026-09-25',
           created_on: '2026-09-25T15:00:00Z',
           updated_on: '2026-09-25T16:00:00Z',
@@ -239,7 +333,7 @@ describe('RedmineTimeEntryProvider', () => {
       }),
     )
     const entry = {
-      correlationId: 'local-entry-uuid',
+      correlationId: 'R7K2M9W4',
       task: { id: '101' },
       activity: { id: '9' },
       user: { id: '1' },
@@ -250,7 +344,7 @@ describe('RedmineTimeEntryProvider', () => {
       updatedAt: new Date(2026, 8, 25, 10),
     }
 
-    const result = await provider.findByCorrelation('local-entry-uuid', entry)
+    const result = await provider.findByCorrelation('R7K2M9W4', entry)
 
     expect(result.isSuccess()).toBe(true)
     if (result.isSuccess()) expect(result.success?.id).toBe('779')
@@ -304,7 +398,7 @@ describe('RedmineTimeEntryProvider', () => {
             user: { id: 1, name: 'Redmine Admin' },
             activity: { id: 9, name: 'Desenvolvimento' },
             hours: 3,
-            comments: 'Implementação [mc:local-entry-uuid]',
+            comments: 'Implementação - R7K2M9W4',
             spent_on: '2026-09-25',
             created_on: '2026-09-25T15:00:00Z',
             updated_on: '2026-09-25T16:00:00Z',
@@ -324,7 +418,7 @@ describe('RedmineTimeEntryProvider', () => {
       }),
     )
 
-    const result = await provider.findByCorrelation('local-entry-uuid', {
+    const result = await provider.findByCorrelation('R7K2M9W4', {
       task: { id: '101' },
       activity: { id: '9' },
       user: { id: '1' },
@@ -337,7 +431,7 @@ describe('RedmineTimeEntryProvider', () => {
     expect(result.isSuccess()).toBe(true)
     if (result.isSuccess()) {
       expect(result.success?.id).toBe('780')
-      expect(result.success?.correlationId).toBe('local-entry-uuid')
+      expect(result.success?.correlationId).toBe('R7K2M9W4')
       expect(result.success?.comments).toBe('Implementação')
     }
     expect(
@@ -352,12 +446,12 @@ describe('RedmineTimeEntryProvider', () => {
         {
           ...timeEntriesFixture.time_entries[0],
           id: 781,
-          comments: 'Primeiro [mc:local-entry-uuid]',
+          comments: 'Primeiro - R7K2M9W4',
         },
         {
           ...timeEntriesFixture.time_entries[0],
           id: 782,
-          comments: 'Segundo [mc:local-entry-uuid]',
+          comments: 'Segundo - R7K2M9W4',
         },
       ],
       total_count: 2,
@@ -371,7 +465,7 @@ describe('RedmineTimeEntryProvider', () => {
       }),
     )
 
-    const result = await provider.findByCorrelation('local-entry-uuid', {
+    const result = await provider.findByCorrelation('R7K2M9W4', {
       task: { id: '101' },
       activity: { id: '9' },
       user: { id: '1' },
@@ -463,14 +557,14 @@ describe('Canonical Redmine writes', () => {
     user: { id: 1, name: 'User' },
     activity: { id: 9, name: 'Development' },
     hours: 1.33,
-    comments: 'saved [mc:local-uuid]',
+    comments: 'saved - T4N8P2Q6',
     spent_on: '2026-09-24',
     created_on: '2026-09-24T11:00:05Z',
     updated_on: '2026-09-24T11:00:05Z',
   }
   const entry = {
     id: '501',
-    correlationId: 'local-uuid',
+    correlationId: 'T4N8P2Q6',
     task: { id: '101' },
     activity: { id: '9' },
     user: { id: '1' },
@@ -500,7 +594,7 @@ describe('Canonical Redmine writes', () => {
       id: '501',
       timeSpent: 1.33,
       comments: 'saved',
-      correlationId: 'local-uuid',
+      correlationId: 'T4N8P2Q6',
       startDate: new Date(2026, 8, 24, 12),
     })
     expect(result.success.entry?.updatedAt).toEqual(new Date(stored.updated_on))
@@ -552,14 +646,14 @@ describe('Canonical Redmine writes', () => {
 
   it('accepts the exact comment boundary without truncating user text', async () => {
     const { http, provider } = setup()
-    const comments = 'x'.repeat(1024 - ' [mc:local-uuid]'.length)
+    const comments = 'x'.repeat(1024 - ' - T4N8P2Q6'.length)
     http.setRoute('POST', '/time_entries.json', 201, { time_entry: stored })
     expect((await provider.create({ ...entry, comments })).isSuccess()).toBe(
       true,
     )
     expect(
       http.requests.find((request) => request.method === 'POST')?.body,
-    ).toMatchObject({ time_entry: { comments: `${comments} [mc:local-uuid]` } })
+    ).toMatchObject({ time_entry: { comments: `${comments} - T4N8P2Q6` } })
   })
 
   it('keeps empty comments clear while restoring the correlation marker on update', async () => {
@@ -569,13 +663,13 @@ describe('Canonical Redmine writes', () => {
     await provider.update({ ...entry, comments: undefined })
     expect(
       http.requests.find((request) => request.method === 'PUT')?.body,
-    ).toMatchObject({ time_entry: { comments: '[mc:local-uuid]' } })
+    ).toMatchObject({ time_entry: { comments: 'T4N8P2Q6' } })
   })
 
   it('forwards lookup permission errors exactly and uses user and issue filters', async () => {
     const { http, provider } = setup()
     http.setRoute('GET', '/time_entries.json', 403, {}, 'FORBIDDEN_BY_REDMINE')
-    const result = await provider.findByCorrelation('local-uuid', entry)
+    const result = await provider.findByCorrelation('T4N8P2Q6', entry)
     expect(result.failure.messageKey).toBe('FORBIDDEN_BY_REDMINE')
     expect(
       http.requests.find((request) => request.method === 'GET')?.params,
@@ -593,7 +687,7 @@ describe('Canonical Redmine writes', () => {
     http.setRoute('POST', '/time_entries.json', 201, { time_entry: stored })
 
     const first = await provider.findByCorrelation('other-id', entry)
-    const second = await provider.findByCorrelation('local-uuid', entry)
+    const second = await provider.findByCorrelation('T4N8P2Q6', entry)
     expect(first.isSuccess()).toBe(true)
     expect(second.isSuccess()).toBe(true)
     expect(
@@ -601,7 +695,7 @@ describe('Canonical Redmine writes', () => {
     ).toHaveLength(1)
 
     await provider.create(entry)
-    await provider.findByCorrelation('local-uuid', entry)
+    await provider.findByCorrelation('T4N8P2Q6', entry)
     expect(
       http.requests.filter((request) => request.method === 'GET'),
     ).toHaveLength(2)

@@ -22,7 +22,7 @@ export function getProvidersForVersion(
       return {
         auth: new v34.RedmineAuthenticationStrategy(client),
         task: new v34.RedmineTaskProvider(client),
-        timeEntry: new v34.RedmineTimeEntryProvider(client),
+        timeEntry: new v34.RedmineTimeEntryProvider(client, 255),
         member: new v34.RedmineMemberProvider(client),
         metadata: new v34.RedmineMetadataProvider(client),
       }
@@ -31,7 +31,7 @@ export function getProvidersForVersion(
       return {
         auth: new v50.RedmineAuthenticationStrategy(client),
         task: new v50.RedmineTaskProvider(client),
-        timeEntry: new v50.RedmineTimeEntryProvider(client),
+        timeEntry: new v50.RedmineTimeEntryProvider(client, 1024),
         member: new v50.RedmineMemberProvider(client),
         metadata: new v50.RedmineMetadataProvider(client),
       }
@@ -39,7 +39,7 @@ export function getProvidersForVersion(
       return {
         auth: new v60.RedmineAuthenticationStrategy(client),
         task: new v60.RedmineTaskProvider(client),
-        timeEntry: new v60.RedmineTimeEntryProvider(client),
+        timeEntry: new v60.RedmineTimeEntryProvider(client, 1024),
         member: new v60.RedmineMemberProvider(client),
         metadata: new v60.RedmineMetadataProvider(client),
       }
@@ -47,7 +47,7 @@ export function getProvidersForVersion(
       return {
         auth: new v60.RedmineAuthenticationStrategy(client),
         task: new v60.RedmineTaskProvider(client),
-        timeEntry: new v60.RedmineTimeEntryProvider(client),
+        timeEntry: new v60.RedmineTimeEntryProvider(client, 1024),
         member: new v60.RedmineMemberProvider(client),
         metadata: new v60.RedmineMetadataProvider(client),
       }

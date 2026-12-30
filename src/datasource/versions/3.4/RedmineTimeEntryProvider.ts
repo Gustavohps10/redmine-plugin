@@ -20,36 +20,17 @@ import {
   RedmineTimeEntryAPI,
   RedmineUpdateTimeEntryPayload,
 } from '../../../types/redmine'
+import {
+  extractCorrelationCodeFromComment,
+  formatCommentWithCorrelationCode,
+  stripCorrelationCodeFromComment,
+} from './correlationCode'
 
 function formatLocalDateYMD(date: Date): string {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')
   return `${year}-${month}-${day}`
-}
-
-function getCorrelationId(comments?: string | null): string | undefined {
-  if (!comments) return undefined
-  const marker = comments.match(/\[mc:([^\]]+)\]/)
-  if (!marker) return undefined
-  return marker[1]
-}
-
-function stripCorrelationMarker(comments?: string | null): string | undefined {
-  if (!comments) return undefined
-  const cleanComments = comments.replace(/\s*\[mc:[^\]]+\]\s*/g, ' ').trim()
-  if (!cleanComments) return undefined
-  return cleanComments
-}
-
-function addCorrelationMarker(
-  comments: string | undefined,
-  correlationId: string | undefined,
-): string | undefined {
-  if (!correlationId) return comments
-  const cleanComments = stripCorrelationMarker(comments)
-  if (!cleanComments) return `[mc:${correlationId}]`
-  return `${cleanComments} [mc:${correlationId}]`
 }
 
 export class RedmineTimeEntryProvider implements ITimeEntryProvider {
@@ -65,7 +46,10 @@ export class RedmineTimeEntryProvider implements ITimeEntryProvider {
     Either<AppError, TimeEntryDTO[]>
   >()
 
-  constructor(private readonly client: RedmineClient) {}
+  constructor(
+    private readonly client: RedmineClient,
+    private readonly maxCommentLength: number = 1024,
+  ) {}
 
   private parseActiveCursor(cursor: string | undefined): boolean {
     if (!cursor) return false
@@ -346,8 +330,12 @@ export class RedmineTimeEntryProvider implements ITimeEntryProvider {
         AppError.ValidationError('REDMINE_ISSUE_ID_INVALID'),
       )
 
-    const comments = addCorrelationMarker(entry.comments, entry.correlationId)
-    if (comments && [...comments].length > 1024)
+    const comments = formatCommentWithCorrelationCode(
+      entry.comments,
+      entry.correlationId,
+    )
+
+    if (comments && [...comments].length > this.maxCommentLength)
       return Either.failure(
         AppError.ValidationError('REDMINE_TIME_ENTRY_COMMENTS_TOO_LONG'),
       )
@@ -396,8 +384,12 @@ export class RedmineTimeEntryProvider implements ITimeEntryProvider {
         AppError.ValidationError('REDMINE_ISSUE_ID_INVALID'),
       )
 
-    const comments = addCorrelationMarker(entry.comments, entry.correlationId)
-    if (comments && [...comments].length > 1024)
+    const comments = formatCommentWithCorrelationCode(
+      entry.comments,
+      entry.correlationId,
+    )
+
+    if (comments && [...comments].length > this.maxCommentLength)
       return Either.failure(
         AppError.ValidationError('REDMINE_TIME_ENTRY_COMMENTS_TOO_LONG'),
       )
@@ -445,7 +437,7 @@ export class RedmineTimeEntryProvider implements ITimeEntryProvider {
 
     const taskId = entry.issue ? String(entry.issue.id) : ''
 
-    const correlationId = getCorrelationId(entry.comments)
+    const correlationId = extractCorrelationCodeFromComment(entry.comments)
 
     return {
       id: String(entry.id),
@@ -464,7 +456,7 @@ export class RedmineTimeEntryProvider implements ITimeEntryProvider {
       startDate,
       endDate,
       timeSpent: hours,
-      comments: stripCorrelationMarker(entry.comments),
+      comments: stripCorrelationCodeFromComment(entry.comments, correlationId),
       createdAt: new Date(entry.created_on),
       updatedAt: new Date(entry.updated_on),
       source: 'addon',

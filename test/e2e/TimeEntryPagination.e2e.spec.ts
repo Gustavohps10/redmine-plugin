@@ -249,8 +249,8 @@ describe('E2E do conector: HTTP real e paginação Redmine', () => {
       expect(visible).toBeDefined()
       expect(hidden).toBeDefined()
       if (!visible || !hidden) return
-      visible.comments = 'saved [mc:recovery-id]'
-      hidden.comments = 'other [mc:recovery-id]'
+      visible.comments = 'saved - K9M2P4W7'
+      hidden.comments = 'other - K9M2P4W7'
       const input = {
         task: { id: '101' },
         activity: { id: '9' },
@@ -260,14 +260,14 @@ describe('E2E do conector: HTTP real e paginação Redmine', () => {
         createdAt: new Date(visible.created_on),
         updatedAt: new Date(visible.updated_on),
       }
-      const incomplete = await provider.findByCorrelation('recovery-id', input)
+      const incomplete = await provider.findByCorrelation('K9M2P4W7', input)
       expect(incomplete.isFailure()).toBe(true)
       if (incomplete.isSuccess()) return
       expect(incomplete.failure.statusCode).toBe(503)
-      const absence = await provider.findByCorrelation('absent-id', input)
+      const absence = await provider.findByCorrelation('N4R8T2V6', input)
       expect(absence.isFailure()).toBe(true)
       corruption = undefined
-      const complete = await provider.findByCorrelation('recovery-id', input)
+      const complete = await provider.findByCorrelation('K9M2P4W7', input)
       expect(complete.isFailure()).toBe(true)
       if (complete.isSuccess()) return
       expect(complete.failure.messageKey).toBe(

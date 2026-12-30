@@ -329,6 +329,109 @@ describe.each(instances)(
       }
     })
 
+    it('deve gravar código curto Base32 de 8 caracteres no comentário, editar sem duplicar e recuperar criação após perda simulada de resposta', async () => {
+      const httpClient = new AxiosHttpClient()
+      const client = new RedmineClient(httpClient, {
+        apiUrl: API_URL,
+        apiKey: API_KEY,
+      })
+
+      const metadataProvider = new RedmineMetadataProvider(client)
+      const checkpoint = { updatedAt: new Date(0), id: '' }
+      const metaRes = await metadataProvider.getMetadata('1', checkpoint, 50)
+      expect(metaRes.isSuccess()).toBe(true)
+      if (metaRes.isFailure()) return
+
+      const devActivity = metaRes.success.activities.find(
+        (a: MetadataItem) => a.name === 'Desenvolvimento',
+      )
+      expect(devActivity).toBeDefined()
+      if (!devActivity) return
+
+      const maxLen = API_URL.includes('3030') ? 255 : 1024
+      const timeEntryProvider = new RedmineTimeEntryProvider(client, maxLen)
+      const shortCode = 'R7K2M9W4'
+      const entryDate = new Date('2026-09-27T12:00:00Z')
+      let createdId: string | undefined
+
+      try {
+        // 1. Criação real com código curto Base32
+        const created = await timeEntryProvider.create({
+          correlationId: shortCode,
+          task: { id: '1' },
+          activity: { id: devActivity.id },
+          user: { id: '1' },
+          timeSpent: 1,
+          comments: 'Implementação de login',
+          startDate: entryDate,
+          createdAt: entryDate,
+          updatedAt: entryDate,
+        })
+        expect(created.isSuccess()).toBe(true)
+        if (created.isFailure()) return
+
+        createdId = created.success.id
+        expect(created.success.entry?.correlationId).toBe(shortCode)
+        expect(created.success.entry?.comments).toBe('Implementação de login')
+
+        // 2. Conferir texto bruto armazenado no Redmine (sem [mc:...])
+        const rawCreated = await client.getTimeEntryById(createdId)
+        expect(rawCreated.isSuccess()).toBe(true)
+        if (rawCreated.isSuccess()) {
+          expect(rawCreated.success.time_entry.comments).toBe(
+            `Implementação de login - ${shortCode}`,
+          )
+        }
+
+        // 3. Simular perda de resposta de criação e recuperar via findByCorrelation
+        const freshProvider = new RedmineTimeEntryProvider(client, maxLen)
+        const recovered = await freshProvider.findByCorrelation(shortCode, {
+          correlationId: shortCode,
+          task: { id: '1' },
+          activity: { id: devActivity.id },
+          user: { id: '1' },
+          timeSpent: 1,
+          comments: 'Implementação de login',
+          startDate: entryDate,
+          createdAt: entryDate,
+          updatedAt: entryDate,
+        })
+        expect(recovered.isSuccess()).toBe(true)
+        if (recovered.isSuccess()) {
+          expect(recovered.success?.id).toBe(createdId)
+          expect(recovered.success?.correlationId).toBe(shortCode)
+          expect(recovered.success?.comments).toBe('Implementação de login')
+        }
+
+        // 4. Editar comentário sem duplicar o código curto
+        const updated = await freshProvider.update({
+          id: createdId,
+          correlationId: shortCode,
+          task: { id: '1' },
+          activity: { id: devActivity.id },
+          user: { id: '1' },
+          timeSpent: 1.5,
+          comments: 'Implementação de login editada',
+          startDate: entryDate,
+          createdAt: entryDate,
+          updatedAt: new Date(),
+        })
+        expect(updated.isSuccess()).toBe(true)
+
+        const rawUpdated = await client.getTimeEntryById(createdId)
+        expect(rawUpdated.isSuccess()).toBe(true)
+        if (rawUpdated.isSuccess()) {
+          expect(rawUpdated.success.time_entry.comments).toBe(
+            `Implementação de login editada - ${shortCode}`,
+          )
+        }
+      } finally {
+        if (createdId) {
+          await timeEntryProvider.delete(createdId)
+        }
+      }
+    })
+
     it('deve apontar no horario noturno (22h30 UTC-3) preservando a data civil correta e comments null no Redmine real', async () => {
       const httpClient = new AxiosHttpClient()
       const client = new RedmineClient(httpClient, {
