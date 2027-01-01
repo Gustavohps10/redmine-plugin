@@ -1,5 +1,11 @@
 # @timelapse/redmine-plugin
 
+## 0.14.9
+
+### Patch Changes
+
+- 93868c7: Report time entry requests that Redmine refuses for lack of permission as they are, without pausing every account on the same server.
+
 ## 0.14.8
 
 ### Patch Changes
