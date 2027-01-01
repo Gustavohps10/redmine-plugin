@@ -3,6 +3,7 @@ import {
   AppError,
   Either,
   IHttpClient,
+  JsonValue,
 } from '@rastrokit/sdk'
 
 import {
@@ -49,6 +50,14 @@ import {
   isRedmineVersionsResponse,
   isTextResponse,
 } from './redmine-response-validators'
+
+const EMPTY_ERROR_RESPONSE = 'EMPTY_ERROR_RESPONSE'
+const TIME_ENTRY_PERMISSION_DENIED = 'TIME_ENTRY_PERMISSION_DENIED'
+
+function readEmptyErrorResponse(payload: JsonValue): string | undefined {
+  if (payload === '') return EMPTY_ERROR_RESPONSE
+  return undefined
+}
 
 export interface RedmineClientConfig {
   apiUrl: string
@@ -528,6 +537,9 @@ export class RedmineClient {
       return result
     }
 
+    if (result.failure.messageKey === TIME_ENTRY_PERMISSION_DENIED)
+      return result
+
     if (status === 403 && !options?.ignoreForbiddenCooldown) {
       console.warn('[RedmineClient] request forbidden (403):', {
         apiUrl: this.apiUrl,
@@ -560,6 +572,32 @@ export class RedmineClient {
     }
 
     return result
+  }
+
+  // Redmine refuses API calls for lack of permission with an empty 403. Proxies answer with a page.
+  private async executeTimeEntryRequest<T>(
+    operation: () => Promise<Either<AppError, T>>,
+  ): Promise<Either<AppError, T>> {
+    return this.executeRequest(async () => {
+      const result = await operation()
+      if (result.isSuccess()) return result
+      if (result.failure.messageKey !== EMPTY_ERROR_RESPONSE) return result
+
+      const status = result.failure.statusCode
+      const details = result.failure.details
+      if (status === 403 && !details?.retryAfter)
+        return Either.failure(
+          AppError.Http(status, TIME_ENTRY_PERMISSION_DENIED),
+        )
+
+      return Either.failure(
+        AppError.Http(
+          status,
+          `Request failed with status code ${status}`,
+          details,
+        ),
+      )
+    })
   }
 
   public async getCurrentUser(): Promise<
@@ -779,9 +817,10 @@ export class RedmineClient {
   private async enqueueTimeEntriesRequest(
     params: Record<string, string>,
   ): Promise<Either<AppError, RedmineTimeEntriesResponse>> {
-    const result = await this.executeRequest(() =>
+    const result = await this.executeTimeEntryRequest(() =>
       this.httpClient.get<RedmineTimeEntriesResponse>('/time_entries.json', {
         responseValidator: isRedmineTimeEntriesResponse,
+        readErrorMessage: readEmptyErrorResponse,
         params,
       }),
     )
@@ -801,10 +840,13 @@ export class RedmineClient {
   ): Promise<Either<AppError, RedmineTimeEntryResponse>> {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
-    return this.executeRequest(() =>
+    return this.executeTimeEntryRequest(() =>
       this.httpClient.get<RedmineTimeEntryResponse>(
         `/time_entries/${id}.json`,
-        { responseValidator: isRedmineTimeEntryResponse },
+        {
+          responseValidator: isRedmineTimeEntryResponse,
+          readErrorMessage: readEmptyErrorResponse,
+        },
       ),
     )
   }
@@ -814,11 +856,14 @@ export class RedmineClient {
   ): Promise<Either<AppError, RedmineTimeEntryResponse>> {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
-    return this.executeRequest(() =>
+    return this.executeTimeEntryRequest(() =>
       this.httpClient.post<RedmineTimeEntryResponse>(
         '/time_entries.json',
         payload,
-        { responseValidator: isRedmineTimeEntryResponse },
+        {
+          responseValidator: isRedmineTimeEntryResponse,
+          readErrorMessage: readEmptyErrorResponse,
+        },
       ),
     )
   }
@@ -829,10 +874,11 @@ export class RedmineClient {
   ): Promise<Either<AppError, void>> {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
-    const result = await this.executeRequest(() =>
+    const result = await this.executeTimeEntryRequest(() =>
       this.httpClient.put<string>(`/time_entries/${id}.json`, payload, {
         responseType: 'text',
         responseValidator: isTextResponse,
+        readErrorMessage: readEmptyErrorResponse,
       }),
     )
     if (result.isFailure()) return result.forwardFailure()
@@ -842,10 +888,11 @@ export class RedmineClient {
   public async deleteTimeEntry(id: string): Promise<Either<AppError, void>> {
     const validation = this.validateConfig()
     if (validation.isFailure()) return validation.forwardFailure()
-    const result = await this.executeRequest(() =>
+    const result = await this.executeTimeEntryRequest(() =>
       this.httpClient.delete<string>(`/time_entries/${id}.json`, {
         responseType: 'text',
         responseValidator: isTextResponse,
+        readErrorMessage: readEmptyErrorResponse,
       }),
     )
     if (result.isFailure()) return result.forwardFailure()
