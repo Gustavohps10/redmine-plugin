@@ -1,6 +1,6 @@
 id: gustavohps10-redmine
 name: Redmine
-version: 0.14.9
+version: 0.14.10
 capabilities:
   - auth
   - dataSource
@@ -25,14 +25,22 @@ screenshots:
     caption: Overview
   - url: https://raw.githubusercontent.com/Gustavohps10/redmine-plugin/main/screenshots/screenshot-1.png
     caption: Screenshot 1
-downloadUrl: https://github.com/Gustavohps10/redmine-plugin/releases/download/v0.14.9/gustavohps10-redmine-0.14.9.tladdon
-sha256: 5279e8d6aa29812a673806653ace43fa8a66c44e9c3de427254ffd5ba3f30998
-size: 1187390
+downloadUrl: https://github.com/Gustavohps10/redmine-plugin/releases/download/v0.14.10/gustavohps10-redmine-0.14.10.tladdon
+sha256: 666da3ac34e30d060e9a53f8ed44995d3f1f4e8cbebfb5b054fd4942c84af802
+size: 1188021
 requiredApiVersion: '>=0.24.0'
-releaseDate: '2027-01-01'
+releaseDate: '2027-01-02'
 changelog:
   - Release 0.1.1
 packages:
+  - version: 0.14.10
+    downloadUrl: https://github.com/Gustavohps10/redmine-plugin/releases/download/v0.14.10/gustavohps10-redmine-0.14.10.tladdon
+    requiredApiVersion: '>=0.24.0'
+    releaseDate: '2027-01-02'
+    sha256: 666da3ac34e30d060e9a53f8ed44995d3f1f4e8cbebfb5b054fd4942c84af802
+    size: 1188021
+    changelog:
+      - Release 0.1.1
   - version: 0.14.9
     downloadUrl: https://github.com/Gustavohps10/redmine-plugin/releases/download/v0.14.9/gustavohps10-redmine-0.14.9.tladdon
     requiredApiVersion: '>=0.24.0'
